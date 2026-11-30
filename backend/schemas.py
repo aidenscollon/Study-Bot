@@ -1,6 +1,7 @@
-from typing import List, Optional
-from enum import IntEnum 
-from pydantic import BaseModel, Field, ConfigDict
+from enum import IntEnum
+from typing import Annotated, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class PreferredTimeOfDay(IntEnum):
     MORNING = 1
@@ -16,14 +17,28 @@ class Year(IntEnum):
     GRADUATE = 5 
 
 class ProfileBase(BaseModel):
-    username: str = Field(..., description='Profile username')
-    major: str = Field(..., description='User major')
-    year: Year = Field(..., description='Year of student (Freshman, Sophomore, Junior, Senior, Graduate)')
-    study_hours_week: int = Field(..., description='Preferred number of study hours per week')
-    session_minutes: int = Field(..., description='Preferred number of minutes per study session')
-    preferred_time: PreferredTimeOfDay = Field(..., description='Preferred time to study (Morning, Afternoon, Evening, Night)')
+    username: str = Field(..., 
+                          min_length=1, 
+                          max_length=50,
+                          description='Profile username')
+    major: str = Field(..., 
+                       min_length=1,
+                       max_length=100, 
+                       description='User major')
+    year: Year = Field(..., description='Year of student (1 = Freshman, ..., 5 = Graduate)')
+    study_hours_week: int = Field(..., 
+                                ge=0,
+                                le=168,
+                                description='Preferred number of study hours per week')
+    session_minutes: int = Field(..., 
+                                 ge=5,
+                                 le=600,
+                                 description='Preferred number of minutes per study session')
+    preferred_time: PreferredTimeOfDay = Field(..., description='Preferred time to study (1 = Morning, 2 = Afternoon, 3 = Evening, 4 = Night)')
 
-    model_config = ConfigDict(from_attributes=True, use_enum_values=True)
+    model_config = ConfigDict(from_attributes=True, 
+                              use_enum_values=True,
+                              str_strip_whitespace=True)
 
 class ProfileCreate(ProfileBase):
     pass 
@@ -32,27 +47,58 @@ class Profile(ProfileBase):
     profile_id: int = Field(..., description='Unique identifier of a profile')
 
 class ProfileUpdate(BaseModel):
-    username: Optional[str] = Field(None, description='Profile username')
-    major: Optional[str] = Field(None, description='User major')
+    username: Optional[str] = Field(None,
+                                    min_length=1,
+                                    max_length=50, 
+                                    description='Profile username')
+    major: Optional[str] = Field(None, 
+                                min_length=1,
+                                max_length=100,
+                                description='User major')
     year: Optional[Year] = Field(None, description='Year of student (Freshman, Sophomore, Junior, Senior, Graduate)')
-    study_hours_week: Optional[int] = Field(None, description='Preferred number of study hours per week')
-    session_minutes: Optional[int] = Field(None, description='Preferred number of minutes per study session')
+    study_hours_week: Optional[int] = Field(None, 
+                                            ge=0,
+                                            le=168,
+                                            description='Preferred number of study hours per week')
+    session_minutes: Optional[int] = Field(None, 
+                                           ge=5,
+                                           le=600,
+                                           description='Preferred number of minutes per study session')
     preferred_time: Optional[PreferredTimeOfDay] = Field(None, description='Preferred time to study (Morning, Afternoon, Evening, Night)')
     
-    model_config = ConfigDict(from_attributes=True, use_enum_values=True)
+    model_config = ConfigDict(from_attributes=True, 
+                              use_enum_values=True,
+                              str_strip_whitespace=True)
+
+
+Day = Literal["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+TimeStr = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", examples=["10:00"])]
+
 
 class CourseMeetingBase(BaseModel):
-    course_code: str = Field(..., description="Course code")
-    course_name: Optional[str] = Field(None, description="Full name of the course")
-    meeting_day: str = Field(..., description="Day of the week (Mon, Tue...)")
-    start_time: str = Field(..., description="Start time (ex: 10:00)")
-    end_time: str = Field(..., description="End time (ex: 13:30)")
+    course_code: str = Field(..., 
+                            min_length=1, 
+                            max_length=20,
+                            description="Course code")
+    course_name: Optional[str] = Field(None, 
+                                       max_length=100, 
+                                       description="Full name of the course")
+    meeting_day: Day = Field(..., description="Day of the week (Mon, Tue...)")
+    start_time: TimeStr = Field(..., description="Start time 24h HH:MM (ex: 10:00)")
+    end_time: TimeStr = Field(..., description="End time 24h HH:MM (ex: 13:30)")
 
+    model_config = ConfigDict(from_attributes=True,
+                              str_strip_whitespace=True)
+
+    @model_validator(mode="after")
+    def end_after_start(self):
+        if self.end_time <= self.start_time:
+            raise ValueError("end_time must be after start_time")
+        return self 
+    
 class CourseMeetingCreate(CourseMeetingBase):
     pass
 
 class CourseMeeting(CourseMeetingBase):
     meeting_id: int = Field(..., description="Unique identifier for the meeting")
     profile_id: int = Field(..., description="Foreign key linking to the profile")
-
-    model_config = ConfigDict(from_attributes=True, use_enum_values=True)
