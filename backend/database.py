@@ -1,38 +1,43 @@
-import sqlite3 
-from objects import Profile, Meeting
-from pathlib import Path 
-import os 
+"""SQLite access layer: engine/session setup plus a few dev helpers."""
+import os
+from pathlib import Path
+from typing import Iterator
 
-from sqlalchemy import create_engine, Integer, String, Float, Column, ForeignKey, text, func
-from sqlalchemy.orm import declarative_base, sessionmaker, relationship 
-from models import Base, ProfileModel, CourseMeetingModel
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import Session, sessionmaker
 
-# TODO: add doc strings and type hints 
+from models import Base, CourseMeetingModel, ProfileModel
 
-# DB_PATH = './data/app.db'
-
+BASE_DIR = Path(__file__).resolve().parent
 
 class Database(): 
-    def __init__(self, db_name: str = "app.db"):
-        BASE_DIR = Path(__file__).resolve().parent
-        data_dir = BASE_DIR / "data"
-        os.makedirs(data_dir, exist_ok=True)
+    def __init__(self, db_path: str | Path | None = None) -> None:
 
-        self.db_path = data_dir / db_name 
-        self.db_url = f"sqlite:///{self.db_path}"
+        if db_path is None:
+            db_path = os.getenv("APP_DB_PATH") or BASE_DIR / "data" / "app.db"
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
         self.engine = create_engine(
-            self.db_url,
-            connect_args={"check_same_thread" : False}
+            f"sqlite:///{self.db_path}",
+            connect_args={"check_same_thread": False},
         )
+
+        @event.listens_for(self.engine, "connect")
+        def _enable_foreign_keys(dbapi_conn, _record) -> None:
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA foreign_keys=ON")
+            cur.close()
 
         self.SessionLocal = sessionmaker(
-            autocommit=False,
-            autoflush=False,
-            bind=self.engine
+            autocommit=False, autoflush=False, bind=self.engine
         )
 
-        self.init_db() 
+        self.init_db()
+
+    # def init_db(self) -> None:
+    #     """Create tables that don't exist yet (never alters existing ones)."""
+    #     Base.metadata.create_all(bind=self.engine)
 
     def init_db(self):
         Base.metadata.create_all(bind=self.engine)
@@ -51,13 +56,13 @@ class Database():
             session.refresh(db_profile)
             return db_profile.profile_id 
 
-    def insert_course_meetings(self, profile_id: int, courses: list[dict]):
-        with self.get_session() as session: 
-            db_meetings = []
-            for course in courses: 
-                db_meetings.append(CourseMeetingModel, **course)
-            session.add_all(db_meetings)
-            session.commit() 
+    
+    def insert_course_meetings(self, profile_id: int, courses: list[dict]) -> None:
+        with self.get_session() as session:
+            session.add_all(
+                CourseMeetingModel(profile_id=profile_id, **course) for course in courses
+            )
+            session.commit()
 
     def display_all_profiles(self):
         with self.get_session() as session: 
@@ -81,8 +86,6 @@ class Database():
     def _clear_profile_database(self):
         with self.get_session() as session: 
             session.query(ProfileModel).delete() 
-            session.commit() 
-
             session.execute(text("DELETE FROM sqlite_sequence WHERE name='profiles';"))
             session.commit() 
 
@@ -93,11 +96,11 @@ class Database():
             session.execute(text("DELETE FROM sqlite_sequence WHERE name='course_meetings';"))
             session.commit() 
 
-db = Database() 
+db = Database()
 
-def get_db(): 
-    session = db.get_session() 
-    try: 
+def get_db() -> Iterator[Session]:
+    session = db.get_session()
+    try:
         yield session
-    finally: 
-        session.close() 
+    finally:
+        session.close()

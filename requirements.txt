@@ -1,5 +1,5 @@
-streamlit  maybe idk 
-fastpi 
+fastapi 
 uvicorn 
 sqlalchemy
 pydantic
+python-dotenv
