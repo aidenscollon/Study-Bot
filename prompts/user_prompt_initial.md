@@ -2,10 +2,6 @@
 
 {{context_block}}
 
-# CONTEXT FOR THIS REQUEST
-
-{{context_block}}
-
 {{format_example}}
 
 # STUDENT REQUEST
