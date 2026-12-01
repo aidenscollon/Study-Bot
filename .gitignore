@@ -2,6 +2,7 @@ backend/__pycache__/
 backend/data
 backend/.pytest_cache
 backend/scripts
+backend/tests/__pycache__ 
 
 .pytest_cache
 .env
