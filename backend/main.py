@@ -43,6 +43,20 @@ def _get_profile_or_404(db: Session,
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Profile not found")
     return profile
 
+def _raise_if_overlap(label: str, day: str, start: str, end: str, others) -> None:
+    """409 if (day, start, end) overlaps any meeting in `others` on the same day.
+
+    Back-to-back is fine (one ends at 13:45, the next starts at 13:45).
+    Times are zero-padded "HH:MM", so string comparison orders them correctly.
+    """
+    for o in others:
+        if o.meeting_day == day and start < o.end_time and end > o.start_time:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"{label} ({day} {start}–{end}) overlaps "
+                f"{o.course_code} ({o.meeting_day} {o.start_time}–{o.end_time})",
+            )
+
 @api.get('/profiles', 
          response_model=List[Profile])
 def get_profiles(db: Session = Depends(get_db)):
@@ -116,9 +130,16 @@ def create_course_meetings(profile_id: int,
                            db: Session = Depends(get_db)):
     _get_profile_or_404(db, profile_id)
 
-    db_meetings = [
-        CourseMeetingModel(profile_id=profile_id, **m.model_dump()) for m in meetings
-    ]
+    existing = db.scalars(
+        select(CourseMeetingModel).where(CourseMeetingModel.profile_id == profile_id)
+    ).all()
+
+    db_meetings: list[CourseMeetingModel] = []
+    for m in meetings:
+        # compare against stored meetings and against earlier ones in this batch
+        _raise_if_overlap(m.course_code, m.meeting_day, m.start_time, m.end_time,
+                          [*existing, *db_meetings])
+        db_meetings.append(CourseMeetingModel(profile_id=profile_id, **m.model_dump()))
     db.add_all(db_meetings)
     db.commit()
     for m in db_meetings:
@@ -127,8 +148,7 @@ def create_course_meetings(profile_id: int,
 
 @api.patch("/meetings/{meeting_id}", response_model=CourseMeeting)
 def update_course_meeting(
-    meeting_id: int, update: CourseMeetingUpdate, db: Session = Depends(get_db)
-):
+    meeting_id: int, update: CourseMeetingUpdate, db: Session = Depends(get_db)):
     meeting = db.get(CourseMeetingModel, meeting_id)
     if meeting is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Meeting not found")
@@ -139,6 +159,21 @@ def update_course_meeting(
     new_end = changes.get("end_time", meeting.end_time)
     if new_end <= new_start:
         raise HTTPException(422, "end_time must be after start_time")
+
+    # Only re-check overlaps if the slot is moving; editing a name or code
+    # shouldn't be blocked by an old conflict that was already in the data.
+    if {"meeting_day", "start_time", "end_time"} & changes.keys():
+        others = db.scalars(
+            select(CourseMeetingModel).where(
+                CourseMeetingModel.profile_id == meeting.profile_id,
+                CourseMeetingModel.meeting_id != meeting.meeting_id,
+            )
+        ).all()
+        _raise_if_overlap(
+            changes.get("course_code", meeting.course_code),
+            changes.get("meeting_day", meeting.meeting_day),
+            new_start, new_end, others,
+        )
 
     for key, value in changes.items():
         setattr(meeting, key, value)
