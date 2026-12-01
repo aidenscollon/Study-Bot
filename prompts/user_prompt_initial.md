@@ -2,13 +2,11 @@
 
 {{context_block}}
 
-# FORMAT EXAMPLE (for layout only)
+# CONTEXT FOR THIS REQUEST
 
-The example below is about a different, fictional student. Copy its structure and level of detail, not its content.
+{{context_block}}
 
-<example>
 {{format_example}}
-</example>
 
 # STUDENT REQUEST
 
