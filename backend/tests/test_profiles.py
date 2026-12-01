@@ -47,10 +47,11 @@ def test_patch_to_taken_username_is_409(client, profile):
     assert r.status_code == 409
 
 
-def test_patch_null_does_not_wipe_required_field(client, profile):
+def test_patch_null_is_rejected(client, profile):
     r = client.patch(f"/profiles/{profile['profile_id']}", json={"major": None})
-    assert r.status_code == 200
-    assert r.json()["major"] == "data science"
+    assert r.status_code == 422
+    # and the stored value is untouched
+    assert client.get(f"/profiles/{profile['profile_id']}").json()["major"] == "data science"
 
 
 @pytest.mark.parametrize(

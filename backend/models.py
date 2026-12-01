@@ -9,11 +9,11 @@ class ProfileModel(Base):
 
     profile_id = Column(Integer, primary_key=True, autoincrement=True)
     username = Column(String, nullable=False, unique=True, index=True)
-    major = Column(String, nullable=True)
-    year = Column(Integer, nullable=True)
-    study_hours_week = Column(Integer, nullable=True)
-    session_minutes = Column(Integer, nullable=True)
-    preferred_time = Column(Integer, nullable=True)
+    major = Column(String, nullable=False)
+    year = Column(Integer, nullable=False)
+    study_hours_week = Column(Integer, nullable=False)
+    session_minutes = Column(Integer, nullable=False)
+    preferred_time = Column(Integer, nullable=False)
 
     meetings = relationship(
         "CourseMeetingModel",
