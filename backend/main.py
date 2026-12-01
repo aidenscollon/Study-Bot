@@ -1,124 +1,151 @@
-from fastapi import FastAPI, Depends, HTTPException
-from sqlalchemy.orm import Session
-from sqlalchemy import func, select
-from database import get_db 
-from models import ProfileModel, CourseMeetingModel
-from schemas import Profile, ProfileBase, ProfileCreate, ProfileUpdate, Year, PreferredTimeOfDay, CourseMeeting, CourseMeetingBase, CourseMeetingCreate
+# Run: uvicorn main:api --reload --port 9999
+import os
 from typing import List
-# uvicorn main:api --port 9999
 
-api = FastAPI() 
+from dotenv import load_dotenv
+
+load_dotenv()  # must run before 'database' is imported (it reads APP_DB_PATH)
+
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from database import get_db
+from models import CourseMeetingModel, ProfileModel
+from schemas import (
+    CourseMeeting,
+    CourseMeetingCreate,
+    Profile,
+    ProfileCreate,
+    ProfileUpdate,
+)
+
+api = FastAPI(title="Study Assistant API")
+
+api.add_middleware(
+    CORSMiddleware,
+    allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 # GET, POST, PUT, DELETE
 # POST create new element
 # PUT update existing element 
 
-@api.get('/profiles/{username}', response_model=Profile)
-def get_single_profile(username: str, db: Session = Depends(get_db)):
-    statement = select(ProfileModel).where(ProfileModel.username == username)
-    user = db.scalar(statement)
+def _get_profile_or_404(db: Session, 
+                        profile_id: int) -> ProfileModel:
+    profile = db.get(ProfileModel, profile_id)
+    if profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profile not found")
+    return profile
 
-    if user is None:
-        raise HTTPException(404, "User does not exist")
-    return user
-
-@api.get('/profiles', response_model=List[Profile])
+@api.get('/profiles', 
+         response_model=List[Profile])
 def get_profiles(db: Session = Depends(get_db)):
-    statement = select(ProfileModel)
-    all_users = db.scalars(statement).all() 
+    return db.scalars(select(ProfileModel))
 
-    return all_users
+def get_profile_by_username(username: str,
+                            db: Session = Depends(get_db)):
+    profile = db.scalar(select(ProfileModel).where(ProfileModel.username == username))
+    if profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profile not found")
+    return profile
+
+@api.get("/profiles/{profile_id}", 
+         response_model=Profile)
+def get_profile(profile_id: int, db: Session = Depends(get_db)):
+    return _get_profile_or_404(db, profile_id)
 
 
-@api.post('/profiles', response_model=Profile)
+
+@api.post('/profiles', 
+          response_model=Profile,
+          status_code=status.HTTP_201_CREATED)
 def create_profile(profile: ProfileCreate, db: Session = Depends(get_db)):
-    already_exists = db.query(ProfileModel).filter(ProfileModel.username == profile.username).first()
-    if already_exists:
-        raise HTTPException(409, "Profile already exists")
-
     new_profile = ProfileModel(**profile.model_dump()) 
     db.add(new_profile)
-    db.commit()
-
+    try: 
+        db.commit() 
+    except IntegrityError: # existing profile will be caught by UNIQUE constraint
+        db.rollback() 
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Username already taken")
+    db.refresh(new_profile)
     return new_profile
-
-@api.patch('/profiles/{username}', response_model=Profile)
-def update_profile(username: str, profile_update: ProfileUpdate, db: Session = Depends(get_db)):
-    statement = select(ProfileModel).where(ProfileModel.username == username)
-    user = db.scalar(statement)
-
-    if user is None:
-        raise HTTPException(404, "User does not exist")
-
-    update_data = profile_update.model_dump(exclude_unset=True)
-
-    for key, value in update_data.items():
-        setattr(user, key, value)
-
-    db.commit()
-    db.refresh(user)
-    return user
     
 
-@api.delete('/profiles/{username}')
-def delete_profile(username: str, db: Session = Depends(get_db)):
+@api.patch('/profiles/{profile_id}', 
+           response_model=Profile)
+def update_profile(profile_id: int, 
+                   profile_update: ProfileUpdate, 
+                   db: Session = Depends(get_db)):
+    profile = _get_profile_or_404(db, profile_id)
 
-    delete_statement = select(ProfileModel).where(ProfileModel.username == username)
-    deleted_profile = db.scalar(delete_statement)
+    # exclude_none: an explicit null must not wipe a field the API requires
+    for key, value in profile_update.model_dump(exclude_unset=True, exclude_none=True).items():
+        setattr(profile, key, value)
 
-    if deleted_profile is None: 
-        raise HTTPException(404, "User does not exist")
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Username already taken")
+    db.refresh(profile)
+    return profile
+    
 
-    db.delete(deleted_profile)
+@api.delete('/profiles/{profile_id}',
+            status_code=status.HTTP_204_NO_CONTENT)
+def delete_profile(profile_id: int, 
+                   db: Session = Depends(get_db)):
+    db.delete(_get_profile_or_404(db, profile_id))
+
     db.commit() 
-    
-    return None
 
-@api.post('/profiles/{profile_id}/meetings', response_model=List[CourseMeeting])
-def create_course_meetings(profile_id: int, meetings: List[CourseMeetingCreate], db: Session = Depends(get_db)):
-    profile = db.scalar(select(ProfileModel).where(ProfileModel.profile_id == profile_id))
-    if profile is None:
-        raise HTTPException(404, "Profile not found")
+@api.post('/profiles/{profile_id}/meetings', 
+          response_model=List[CourseMeeting],
+          status_code=status.HTTP_201_CREATED)
+def create_course_meetings(profile_id: int, 
+                           meetings: List[CourseMeetingCreate], 
+                           db: Session = Depends(get_db)):
+    _get_profile_or_404(db, profile_id)
 
     db_meetings = [
-        CourseMeetingModel(profile_id=profile_id, **meeting.model_dump())
-        for meeting in meetings
+        CourseMeetingModel(profile_id=profile_id, **m.model_dump()) for m in meetings
     ]
-
     db.add_all(db_meetings)
     db.commit()
-
     for m in db_meetings:
         db.refresh(m)
-
     return db_meetings
 
 
-@api.get('/profiles/{profile_id}/meetings', response_model=List[CourseMeeting])
+@api.get('/profiles/{profile_id}/meetings', 
+         response_model=List[CourseMeeting])
 def get_profile_meetings(profile_id: int, db: Session = Depends(get_db)):
-    profile = db.scalar(select(ProfileModel).where(ProfileModel.profile_id == profile_id))
-    if profile is None:
-        raise HTTPException(404, "Profile not found")
-
+    
+    _get_profile_or_404(db, profile_id)
     statement = select(CourseMeetingModel).where(CourseMeetingModel.profile_id == profile_id)
-    meetings = db.scalars(statement).all()
-    return meetings
+
+    return db.scalars(statement).all()
 
 
-@api.get('/meetings', response_model=List[CourseMeeting])
+@api.get('/meetings', 
+         response_model=List[CourseMeeting])
 def get_all_meetings(db: Session = Depends(get_db)):
-    statement = select(CourseMeetingModel)
-    meetings = db.scalars(statement).all()
-    return meetings
+    return db.scalars(select(CourseMeetingModel)).all()
 
 
-@api.delete('/meetings/{meeting_id}')
+@api.delete('/meetings/{meeting_id}',
+            status_code=status.HTTP_204_NO_CONTENT)
 def delete_course_meeting(meeting_id: int, db: Session = Depends(get_db)):
-    statement = select(CourseMeetingModel).where(CourseMeetingModel.meeting_id == meeting_id)
-    meeting = db.scalar(statement)
+    meeting = db.get(CourseMeetingModel, meeting_id)
 
     if meeting is None:
-        raise HTTPException(404, "Meeting not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Meeting not found")
 
     db.delete(meeting)
     db.commit()
-    return None
