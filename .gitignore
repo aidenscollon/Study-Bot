@@ -2,7 +2,8 @@ backend/__pycache__/
 backend/data
 backend/tests
 backend/.pytest_cache
+backend/scripts
+
 .pytest_cache
 pytest.ini
-
 .env
