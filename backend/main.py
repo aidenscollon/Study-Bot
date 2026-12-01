@@ -17,6 +17,7 @@ from models import CourseMeetingModel, ProfileModel
 from schemas import (
     CourseMeeting,
     CourseMeetingCreate,
+    CourseMeetingUpdate, 
     Profile,
     ProfileCreate,
     ProfileUpdate,
@@ -123,6 +124,27 @@ def create_course_meetings(profile_id: int,
     for m in db_meetings:
         db.refresh(m)
     return db_meetings
+
+@api.patch("/meetings/{meeting_id}", response_model=CourseMeeting)
+def update_course_meeting(
+    meeting_id: int, update: CourseMeetingUpdate, db: Session = Depends(get_db)
+):
+    meeting = db.get(CourseMeetingModel, meeting_id)
+    if meeting is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Meeting not found")
+
+    changes = update.model_dump(exclude_unset=True)
+
+    new_start = changes.get("start_time", meeting.start_time)
+    new_end = changes.get("end_time", meeting.end_time)
+    if new_end <= new_start:
+        raise HTTPException(422, "end_time must be after start_time")
+
+    for key, value in changes.items():
+        setattr(meeting, key, value)
+    db.commit()
+    db.refresh(meeting)
+    return meeting
 
 
 @api.get('/profiles/{profile_id}/meetings', 

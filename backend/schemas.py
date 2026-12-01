@@ -99,6 +99,27 @@ class CourseMeetingBase(BaseModel):
 class CourseMeetingCreate(CourseMeetingBase):
     pass
 
+class CourseMeetingUpdate(BaseModel):
+    course_code: Optional[str] = Field(None, min_length=1, max_length=20)
+    course_name: Optional[str] = Field(None, max_length=100)  # null clears it
+    meeting_day: Optional[Day] = None
+    start_time: Optional[TimeStr] = None
+    end_time: Optional[TimeStr] = None
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    @model_validator(mode="after")
+    def check_update(self):
+        # An explicit null is only allowed for the optional course_name.
+        for name in ("course_code", "meeting_day", "start_time", "end_time"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        # If both times are sent, check them against each other here;
+        # if only one is sent, the endpoint checks it against the stored value.
+        if self.start_time and self.end_time and self.end_time <= self.start_time:
+            raise ValueError("end_time must be after start_time")
+        return self
+
 class CourseMeeting(CourseMeetingBase):
     meeting_id: int = Field(..., description="Unique identifier for the meeting")
     profile_id: int = Field(..., description="Foreign key linking to the profile")
