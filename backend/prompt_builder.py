@@ -39,6 +39,22 @@ def _to_int(value: Any) -> int | None:
     return None if value is None else int(value)
 
 
+def plural(n: int, word: str) -> str:
+    """'1 session', '3 sessions'."""
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def sessions_per_week(hours: int | None, minutes: int | None) -> int | None:
+    """Sessions needed to hit the weekly target. None if either value is missing.
+
+    0 hours -> 0 sessions. Any positive target needs at least 1 session.
+    """
+    if hours is None or not minutes:
+        return None
+    if hours == 0:
+        return 0
+    return max(1, round((hours * 60) / minutes))
+
 def format_meetings(meetings: Iterable[Any]) -> str:
     """One bullet per class meeting, sorted by weekday then start time."""
     rows = sorted(
@@ -64,10 +80,13 @@ def profile_values(profile: Any, meetings: Iterable[Any]) -> dict[str, str]:
     label, window = TIME_OF_DAY.get(pref, (NOT_SPECIFIED, "no stated window"))
 
     # Do the arithmetic in code: LLMs are unreliable at it.
-    if hours is not None and minutes:
-        sessions = str(max(1, round((hours * 60) / minutes)))
+    sessions = sessions_per_week(hours, minutes)
+    if sessions is None:
+        sessions_note = "number of sessions per week unknown"
+    elif sessions == 0:
+        sessions_note = "no weekly study target set"
     else:
-        sessions = "an unknown number of"
+        sessions_note = f"about {plural(sessions, 'session')} per week to reach the target"
 
     return {
         "username": profile.username or NOT_SPECIFIED,
@@ -75,7 +94,8 @@ def profile_values(profile: Any, meetings: Iterable[Any]) -> dict[str, str]:
         "year_label": YEAR_LABELS.get(year, NOT_SPECIFIED),
         "study_hours_week": str(hours) if hours is not None else NOT_SPECIFIED,
         "session_minutes": str(minutes) if minutes is not None else NOT_SPECIFIED,
-        "sessions_per_week": sessions,
+        "sessions_per_week": str(sessions) if sessions is not None else NOT_SPECIFIED,
+        "sessions_note": sessions_note,
         "preferred_time_label": label,
         "preferred_time_window": window,
         "meetings_block": format_meetings(meetings),

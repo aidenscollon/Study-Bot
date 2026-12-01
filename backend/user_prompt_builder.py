@@ -10,20 +10,38 @@ The user prompt is rebuilt for every turn and adds:
 import re
 from typing import Any, Literal
 
-from prompt_builder import NOT_SPECIFIED, PROMPTS_DIR, profile_values, render_template
+from prompt_builder import NOT_SPECIFIED, PROMPTS_DIR, profile_values, render_template, plural 
 
 MAX_REQUEST_CHARS = 2000
 
 RequestKind = Literal["schedule", "general"]
 
-# Words that suggest the student wants a schedule created or changed.
-_SCHEDULE_WORDS = re.compile(
-    r"\b(schedules?|scheduling|reschedule|plans?|planning|timetable|calendar|sessions?|"
-    r"hours?|weekly|week|move|shift|swap|add|remove|drop|shorter|longer|earlier|later|"
-    r"morning|afternoon|evening|night|weekend|midterms?|exams?|finals?)\b",
+# A request counts as "schedule" if it has a phrase that is clearly about planning,
+# OR an editing verb together with a time anchor ("move Tuesday's session to the evening").
+# Single common words like "add", "week" or "exam" are NOT enough on their own: they show
+# up all the time in course questions ("how do I add two matrices?").
+_DAYS = (r"mon(day)?|tue(s|sday)?|wed(nesday)?|thu(rs|rsday)?|fri(day)?|"
+         r"sat(urday)?|sun(day)?|weekdays?|weekends?")
+
+_STRONG_SCHEDULE = re.compile(
+    r"\b(schedul(e|es|ed|ing)|reschedul\w*|timetable|calendar|"
+    r"study (plan|sessions?|time|hours|blocks?)|"
+    r"(weekly|study) plan|"
+    r"hours? (a|per|each|this|next) week|"
+    r"(plan|organi[sz]e|map out)\b[^.?!\n]*\b(week|weekend|studying|days?))\b",
     re.IGNORECASE,
 )
 
+_EDIT_VERB = re.compile(
+    r"\b(move|shift|swap|switch|drop|remove|add|cut|push|pull|shorten|lengthen|"
+    r"make|change|put|start|end|skip|free up)\b",
+    re.IGNORECASE,
+)
+_TIME_ANCHOR = re.compile(
+    rf"\b({_DAYS}|mornings?|afternoons?|evenings?|nights?|sessions?|"
+    r"earlier|later|shorter|longer|\d{1,2}(:\d{2})?\s*(am|pm)|\d{1,2}:\d{2})\b",
+    re.IGNORECASE,
+)
 # Stops the student's text from closing the <student_request> block early.
 _REQUEST_TAG = re.compile(r"</?\s*student_request\s*>", re.IGNORECASE)
 
@@ -43,10 +61,15 @@ def sanitize_request(text: str) -> str:
 def classify_request(text: str) -> RequestKind:
     """'schedule' if the request looks like planning/changing a schedule, else 'general'.
 
-    This only decides which profile fields to attach. The model still sees the full
-    profile in the system prompt, so a wrong guess costs little.
+     This decides which profile fields to attach and whether to include the format
+    example. The model still sees the full profile in the system prompt and decides the
+    reply format itself, so a wrong guess costs little.
     """
-    return "schedule" if _SCHEDULE_WORDS.search(text) else "general"
+    if _STRONG_SCHEDULE.search(text):
+        return "schedule"
+    if _EDIT_VERB.search(text) and _TIME_ANCHOR.search(text):
+        return "schedule"
+    return "general"
 
 
 def build_context_block(kind: RequestKind, values: dict[str, str]) -> str:
@@ -54,8 +77,9 @@ def build_context_block(kind: RequestKind, values: dict[str, str]) -> str:
     if kind == "schedule":
         hours, minutes = values["study_hours_week"], values["session_minutes"]
         target = "- Weekly target: " + (f"{hours} hours" if hours != NOT_SPECIFIED else NOT_SPECIFIED)
-        if values["sessions_per_week"].isdigit():
-            target += f" (about {values['sessions_per_week']} sessions)"
+        n = values["sessions_per_week"]
+        if n.isdigit() and int(n) > 0:
+            target += f" (about {plural(int(n), 'session')})"
         session = "- Preferred session length: " + (
             f"{minutes} minutes" if minutes != NOT_SPECIFIED else NOT_SPECIFIED)
         lines = [
@@ -96,8 +120,19 @@ def build_user_prompt(request_text: str, profile: Any, schedule_versions: int = 
         context_block=build_context_block(kind, values),
         current_version=str(schedule_versions),
         next_version=str(schedule_versions + 1),
-        few_shot_example=_read("few_shot_example.md").strip(),
+        format_example=_format_example() if kind == "schedule" else "",
     )
 
     template = "user_prompt_follow_up.md" if schedule_versions > 0 else "user_prompt_initial.md"
-    return render_template(_read(template), values)
+    prompt = render_template(_read(template), values)
+    # An empty section leaves a gap of blank lines; collapse it.
+    return re.sub(r"\n{3,}", "\n\n", prompt)
+
+def _format_example() -> str:
+    """The worked schedule example, wrapped in its section. Schedule requests only:
+    on a course question it wastes tokens and pulls the reply toward a schedule layout."""
+    section = render_template(
+        _read("format_example_section.md"),
+        {"few_shot_example": _read("few_shot_example.md").strip()},
+    )
+    return section.strip()

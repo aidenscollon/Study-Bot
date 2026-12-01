@@ -14,7 +14,7 @@ to this profile.
 - Major: {{major}}
 - Academic year: {{year_label}}
 - Target study time: {{study_hours_week}} hours per week
-- Preferred session length: {{session_minutes}} minutes (about {{sessions_per_week}} sessions per week to reach the target)
+- Preferred session length: {{session_minutes}} minutes ({{sessions_note}})
 - Preferred study time of day: {{preferred_time_label}} ({{preferred_time_window}})
 
 How to use the profile:
