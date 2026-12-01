@@ -101,8 +101,8 @@ def update_profile(profile_id: int,
                    db: Session = Depends(get_db)):
     profile = _get_profile_or_404(db, profile_id)
 
-    # exclude_none: an explicit null must not wipe a field the API requires
-    for key, value in profile_update.model_dump(exclude_unset=True, exclude_none=True).items():
+    # Only the fields the client sent. Explicit nulls are already rejected by ProfileUpdate.
+    for key, value in profile_update.model_dump(exclude_unset=True).items():
         setattr(profile, key, value)
 
     try:
@@ -174,7 +174,7 @@ def update_course_meeting(
             changes.get("meeting_day", meeting.meeting_day),
             new_start, new_end, others,
         )
-
+        
     for key, value in changes.items():
         setattr(meeting, key, value)
     db.commit()

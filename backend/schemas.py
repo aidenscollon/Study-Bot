@@ -1,7 +1,7 @@
 from enum import IntEnum
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 class PreferredTimeOfDay(IntEnum):
     MORNING = 1
@@ -66,12 +66,43 @@ class ProfileUpdate(BaseModel):
                                            description='Preferred number of minutes per study session')
     preferred_time: Optional[PreferredTimeOfDay] = Field(None, description='Preferred time to study (Morning, Afternoon, Evening, Night)')
     
-    model_config = ConfigDict(from_attributes=True, 
+    model_config = ConfigDict(from_attributes=True,
                               use_enum_values=True,
                               str_strip_whitespace=True)
 
+    @model_validator(mode="after")
+    def no_explicit_nulls(self):
+        # Every profile field is required, so an explicit null is a client error (422),
+        # not something to ignore silently. Leaving a field out still means "unchanged".
+        for name in self.model_fields_set:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
 
-Day = Literal["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+_DAY_ALIASES = {
+    "mon": "Mon", "monday": "Mon",
+    "tue": "Tue", "tues": "Tue", "tuesday": "Tue",
+    "wed": "Wed", "wednesday": "Wed",
+    "thu": "Thu", "thur": "Thu", "thurs": "Thu", "thursday": "Thu",
+    "fri": "Fri", "friday": "Fri",
+    "sat": "Sat", "saturday": "Sat",
+    "sun": "Sun", "sunday": "Sun",
+}
+
+
+def _normalize_day(value: Any) -> Any:
+    """Accept 'mon', 'MON', 'Monday', ' monday ' etc. and store the canonical 'Mon'.
+    Anything unrecognized is passed through so the Literal check rejects it with a 422."""
+    if isinstance(value, str):
+        return _DAY_ALIASES.get(value.strip().lower(), value)
+    return value
+
+
+Day = Annotated[
+    Literal["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    BeforeValidator(_normalize_day),
+]
 TimeStr = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", examples=["10:00"])]
 
 
