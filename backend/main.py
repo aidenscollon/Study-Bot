@@ -47,6 +47,8 @@ def _get_profile_or_404(db: Session,
 def get_profiles(db: Session = Depends(get_db)):
     return db.scalars(select(ProfileModel))
 
+@api.get("/profiles/by-username/{username}",
+         response_model=Profile)
 def get_profile_by_username(username: str,
                             db: Session = Depends(get_db)):
     profile = db.scalar(select(ProfileModel).where(ProfileModel.username == username))
