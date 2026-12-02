@@ -1,7 +1,10 @@
 from enum import IntEnum
 from typing import Annotated, Any, Literal, Optional
-
+from datetime import datetime 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+
+
+# ============================ PROFILES ============================
 
 class PreferredTimeOfDay(IntEnum):
     MORNING = 1
@@ -79,6 +82,7 @@ class ProfileUpdate(BaseModel):
                 raise ValueError(f"{name} cannot be null")
         return self
 
+# ============================ COURSE MEETINGS ============================
 
 _DAY_ALIASES = {
     "mon": "Mon", "monday": "Mon",
@@ -154,3 +158,65 @@ class CourseMeetingUpdate(BaseModel):
 class CourseMeeting(CourseMeetingBase):
     meeting_id: int = Field(..., description="Unique identifier for the meeting")
     profile_id: int = Field(..., description="Foreign key linking to the profile")
+
+# ============================ CONVERSATIONS ============================
+Route = Literal["schedule", "course_question", "study_advice"]
+
+
+class ConversationCreate(BaseModel):
+    title: Optional[str] = Field(None, max_length=100,
+                                 description="Optional; defaults to the first request")
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class ConversationUpdate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=100)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class Conversation(BaseModel):
+    conversation_id: int
+    profile_id: int
+    title: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class Message(BaseModel):
+    message_id: int
+    conversation_id: int
+    role: Literal["user", "assistant"]
+    content: str = Field(..., description="Text to display: the student's request or the reply (Markdown)")
+    created_at: datetime
+    # user turns
+    route: Optional[Route] = Field(None, description="Which pipeline handled the request")
+    prompt: Optional[str] = Field(None, description="The full user prompt that was sent to the model")
+    # assistant turns
+    is_schedule: bool = False
+    schedule_version: Optional[int] = Field(None, description="1, 2, 3... for replies that contain a schedule")
+    model: Optional[str] = None
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+    thinking_tokens: Optional[int] = None
+    truncated: bool = False
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConversationDetail(Conversation):
+    messages: list[Message]
+
+
+class MessageCreate(BaseModel):
+    # The real limit (2000 after normalization) is enforced by sanitize_request;
+    # this cap just stops absurd payloads before any work is done.
+    content: str = Field(..., min_length=1, max_length=10_000)
+
+
+class TurnResponse(BaseModel):
+    user_message: Message
+    assistant_message: Message

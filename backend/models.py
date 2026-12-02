@@ -1,5 +1,10 @@
-from sqlalchemy import Integer, String, Float, Column, ForeignKey
-from sqlalchemy.orm import declarative_base, sessionmaker, relationship 
+from datetime import datetime, timezone
+
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import declarative_base, relationship
+
+def _utcnow() -> datetime: 
+    return datetime.now(timezone.utc)
 
 Base = declarative_base() 
 
@@ -21,6 +26,12 @@ class ProfileModel(Base):
         cascade="all, delete-orphan"
     )
 
+    conversations = relationship( 
+        "ConversationModel",
+        back_populates="profile",
+        cascade="all, delete-orphan"
+    )
+
 class CourseMeetingModel(Base):
     __tablename__ = 'course_meetings'
     __table_args__ = {"sqlite_autoincrement": True}
@@ -38,3 +49,52 @@ class CourseMeetingModel(Base):
         "ProfileModel", 
         back_populates="meetings"
     )
+    
+class ConversationModel(Base):
+    """One chat thread. A student can have many (e.g. one per week or per topic)."""
+    __tablename__ = "conversations"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    conversation_id = Column(Integer, primary_key=True, autoincrement=True)
+    profile_id = Column(Integer, ForeignKey("profiles.profile_id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    title = Column(String, nullable=True)  # set from the first request if not given
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+    updated_at = Column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+
+    profile = relationship("ProfileModel", back_populates="conversations")
+    messages = relationship(
+        "MessageModel",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="MessageModel.message_id",
+    )
+
+
+class MessageModel(Base):
+    """One turn. User and assistant turns are separate rows and always come in pairs:
+    a pair is only saved after the LLM call succeeds, so history always alternates."""
+    __tablename__ = "messages"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    message_id = Column(Integer, primary_key=True, autoincrement=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.conversation_id", ondelete="CASCADE"),
+                             nullable=False, index=True)
+    role = Column(String, nullable=False)        # "user" | "assistant"
+    content = Column(Text, nullable=False)       # what the UI shows: the student's text / the reply
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+
+    # user turns only
+    route = Column(String, nullable=True)        # "schedule" | "course_question" | "study_advice"
+    prompt = Column(Text, nullable=True)         # the full user prompt sent (for the report/demo)
+
+    # assistant turns only
+    is_schedule = Column(Boolean, nullable=False, default=False)
+    schedule_version = Column(Integer, nullable=True)  # 1, 2, 3... for replies containing a schedule
+    model = Column(String, nullable=True)
+    input_tokens = Column(Integer, nullable=True)
+    output_tokens = Column(Integer, nullable=True)
+    thinking_tokens = Column(Integer, nullable=True)
+    truncated = Column(Boolean, nullable=False, default=False)
+
+    conversation = relationship("ConversationModel", back_populates="messages")
