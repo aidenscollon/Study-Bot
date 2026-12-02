@@ -48,7 +48,7 @@ SCENARIOS: list[Scenario] = [
     Scenario(
         name="kay_eval",
         summary="Biochemistry Senior, morning person, heavy load: 18 h/week in 240-minute sessions.",
-        profile={"major": "Biochemistry", "year": 4, "study_hours_week": 6,
+        profile={"major": "Biochemistry", "year": 4, "study_hours_week": 18,
                  "session_minutes": 50, "preferred_time": 1},
         meetings=(_meet("CHEM 4331", "Analytical Chemistry", ["Mon", "Wed", "Fri"], "10:00", "10:50")
                   + _meet("BIO 3224", "Biochemistry", ["Mon", "Wed", "Fri"], "11:00", "11:50")
