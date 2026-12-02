@@ -1,4 +1,5 @@
 # Run: uvicorn main:api --reload --port 9999
+import logging
 import os
 from typing import List
 
@@ -6,13 +7,16 @@ from dotenv import load_dotenv
 
 load_dotenv()  # must run before 'database' is imported (it reads APP_DB_PATH)
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+import conversations
 from database import get_db
+from llm import LLMError
 from models import CourseMeetingModel, ProfileModel
 from schemas import (
     CourseMeeting,
@@ -32,9 +36,18 @@ api.add_middleware(
     allow_headers=["*"],
 )
 
+api.include_router(conversations.router) 
+
 # GET, POST, PUT, DELETE
 # POST create new element
 # PUT update existing element 
+
+@api.exception_handler(LLMError)
+def _llm_error(request: Request, exc: LLMError) -> JSONResponse:
+    """Any AI failure (bad config, rate limit, outage, safety block), wherever it is
+    raised, becomes its status code plus a friendly message. Details go to the log only."""
+    logging.getLogger("llm").warning("%s %s -> %r", request.method, request.url.path, exc)
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.user_message})
 
 def _get_profile_or_404(db: Session, 
                         profile_id: int) -> ProfileModel:
