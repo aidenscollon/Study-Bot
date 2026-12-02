@@ -1,10 +1,14 @@
-backend/__pycache__/ 
 backend/data
 backend/.pytest_cache
 backend/scripts
-backend/tests/__pycache__/
-
-evaluation/__pycache__/ 
-
 .pytest_cache
 .env
+
+# Python bytecode caches, in every folder
+__pycache__/
+
+# macOS Finder files
+.DS_Store
+
+# evaluation runs made with --offline (fake model) are only harness checks
+evaluation/results/*-offline/
