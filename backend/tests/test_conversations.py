@@ -275,3 +275,10 @@ def test_missing_ai_config_is_a_clean_500_not_a_crash(client, conversation, monk
     assert r.status_code == 500
     assert r.json() == {"detail": llm.LLMConfigError.user_message}
     assert client.get(f"/conversations/{conversation['conversation_id']}").json()["messages"] == []
+
+def test_timestamps_are_marked_as_utc(client, conversation, fake_llm):
+    # SQLite forgets the time zone; the API must still say the times are UTC.
+    r = send(client, conversation, "What is backpropagation?").json()
+    assert r["user_message"]["created_at"].endswith("Z")
+    got = client.get(f"/conversations/{conversation['conversation_id']}").json()
+    assert got["created_at"].endswith("Z") and got["updated_at"].endswith("Z")

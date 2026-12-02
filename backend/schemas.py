@@ -1,7 +1,7 @@
 from enum import IntEnum
 from typing import Annotated, Any, Literal, Optional
-from datetime import datetime 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from datetime import datetime, timezone 
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 
 # ============================ PROFILES ============================
@@ -162,6 +162,14 @@ class CourseMeeting(CourseMeetingBase):
 # ============================ CONVERSATIONS ============================
 Route = Literal["schedule", "course_question", "study_advice"]
 
+def _as_utc(value: datetime) -> datetime:
+    """SQLite drops the time zone, so stored times come back naive. They are UTC
+    (models._utcnow), so say so; otherwise the API sends "01:27:44" with no zone and
+    a browser shows it in local time, hours off."""
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+UTCDateTime = Annotated[datetime, AfterValidator(_as_utc)]
 
 class ConversationCreate(BaseModel):
     title: Optional[str] = Field(None, max_length=100,
@@ -180,8 +188,8 @@ class Conversation(BaseModel):
     conversation_id: int
     profile_id: int
     title: Optional[str]
-    created_at: datetime
-    updated_at: datetime
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -191,7 +199,7 @@ class Message(BaseModel):
     conversation_id: int
     role: Literal["user", "assistant"]
     content: str = Field(..., description="Text to display: the student's request or the reply (Markdown)")
-    created_at: datetime
+    created_at: UTCDateTime
     # user turns
     route: Optional[Route] = Field(None, description="Which pipeline handled the request")
     prompt: Optional[str] = Field(None, description="The full user prompt that was sent to the model")
