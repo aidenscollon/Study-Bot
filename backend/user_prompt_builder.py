@@ -101,18 +101,22 @@ def _read(filename: str) -> str:
     return (PROMPTS_DIR / filename).read_text(encoding="utf-8")
 
 
-def build_user_prompt(request_text: str, profile: Any, schedule_versions: int = 0) -> str:
+def build_user_prompt(request_text: str, profile: Any, schedule_versions: int = 0,
+                      kind: RequestKind | None = None) -> str:
     """Compose this turn's user prompt.
 
     schedule_versions: how many schedules the assistant has already produced in this
     conversation. 0 -> first-plan prompt (with the worked example); >=1 -> follow-up
     prompt (the earlier plan in the history acts as the example).
+    kind: pass it when the caller has already routed the request (chat.py does, via
+    routing.py); if omitted, it is classified here with the keyword heuristic.
     """
     if schedule_versions < 0:
         raise ValueError("schedule_versions cannot be negative")
 
     request = sanitize_request(request_text)
-    kind = classify_request(request)
+    if kind is None: 
+        kind = classify_request(request)
 
     values = profile_values(profile, [])  # meetings live in the system prompt
     values.update(
