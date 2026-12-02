@@ -91,12 +91,10 @@ def extract_pages(filename: str, data: bytes) -> list[tuple[int, str]]:
         except (PdfReadError, ValueError, KeyError) as exc:
             raise UnsupportedDocumentError(f"Could not read the PDF: {exc}") from exc
     else:
-        try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
-            text = data.decode("latin-1")
-        pages = [(1, text)]
-
+        pages = [(1, decode_text(data))]
+    # Old Mac (\r) and Windows (\r\n) line endings -> \n, so the splitter can find
+    # line and paragraph breaks instead of cutting mid-sentence.
+    pages = [(n, t.replace("\r\n", "\n").replace("\r", "\n")) for n, t in pages]
     pages = [(n, t.strip()) for n, t in pages if t and t.strip()]
     if not pages:
         raise UnsupportedDocumentError(

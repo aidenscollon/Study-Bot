@@ -39,8 +39,22 @@ def test_text_files_are_one_page(name):
     assert extract_pages(name, "  # Week 1\nAttention.  ".encode()) == [(1, "# Week 1\nAttention.")]
 
 
-def test_non_utf8_text_still_loads():
-    assert extract_pages("n.txt", "café".encode("latin-1")) == [(1, "café")]
+@pytest.mark.parametrize(
+    "data, expected",
+    [
+        ("café — 2×".encode("utf-8"), "café — 2×"),
+        ("\ufeffWeek 1".encode("utf-8"), "Week 1"),                       # UTF-8 with BOM
+        ("café — naïve".encode("cp1252"), "café — naïve"),                 # Windows
+        ("Line one—a\rLine two ≈ 3".encode("mac_roman"), "Line one—a\nLine two ≈ 3"),  # classic Mac
+    ],
+)
+def test_text_encodings_are_detected(data, expected):
+    assert extract_pages("n.txt", data) == [(1, expected)]
+
+
+def test_line_endings_are_normalized_so_paragraphs_split_cleanly():
+    pages = extract_pages("n.txt", b"Para one.\r\rPara two.\r\nLine.")
+    assert pages == [(1, "Para one.\n\nPara two.\nLine.")]
 
 
 @pytest.mark.parametrize(
