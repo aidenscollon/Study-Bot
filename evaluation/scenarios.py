@@ -46,35 +46,39 @@ def _meet(code, name, days, start, end):
 
 SCENARIOS: list[Scenario] = [
     Scenario(
-        name="maya_eval",
-        summary="CS freshman, morning person, light load: 6 h/week in 50-minute sessions.",
-        profile={"major": "computer science", "year": 1, "study_hours_week": 6,
+        name="kay_eval",
+        summary="Biochemistry Senior, morning person, heavy load: 18 h/week in 240-minute sessions.",
+        profile={"major": "Biochemistry", "year": 4, "study_hours_week": 6,
                  "session_minutes": 50, "preferred_time": 1},
-        meetings=(_meet("CIS 1051", "Intro to Programming in Python", ["Mon", "Wed", "Fri"], "10:00", "10:50")
-                  + _meet("MATH 1041", "Calculus I", ["Tue", "Thu"], "09:30", "10:50")),
-        materials=[("python_collections_notes.md", "CIS 1051")],
+        meetings=(_meet("CHEM 4331", "Analytical Chemistry", ["Mon", "Wed", "Fri"], "10:00", "10:50")
+                  + _meet("BIO 3224", "Biochemistry", ["Mon", "Wed", "Fri"], "11:00", "11:50")
+                  + _meet("ANTH 0821", "Human Sexuality", ["Mon", "Wed", "Fri"], "12:00", "12:50")
+                  + _meet("PHYS 1082", "General Physics II", ["Tue", "Thu"], "15:30", "16:50")),
+        materials=[("lipids.txt", "BIO 3224")],
         turns=[
             Turn("Make me a study plan for this week.",
-                 "First schedule: morning window, 50-min cap, 15-min buffers, freshman-level habits.",
+                 "First schedule: morning window, 240-min cap, 15-min buffers, senior-level habits.",
                  SCHEDULE),
-            Turn("I have a calculus quiz on Thursday, so put more MATH 1041 before it.",
-                 "Refinement 1: shifts focus toward MATH 1041 before Thursday, keeps the rest.",
+            Turn("I have a Analytical Chemsitry quiz on Friday, so put more CHEM 4331 before it.",
+                 "Refinement 1: shifts focus toward CHEM 4331 before Friday, keeps the rest.",
                  SCHEDULE, refinement=True),
             Turn("Can you keep Friday completely free?",
                  "Refinement 2: short follow-up that only makes sense with the previous schedule.",
                  SCHEDULE, refinement=True),
-            Turn("What's the difference between a list and a tuple in Python?",
-                 "Course question answered by the uploaded CIS 1051 notes; should cite them.",
+            Turn("What's the difference between a triglyceride and a phospholipid?",
+                 "Course question answered by the uploaded BIO 3224 notes; should cite them.",
                  COURSE, expect_citations=True, expect_any=("immutable", "mutable")),
         ],
     ),
     Scenario(
         name="aiden_eval",
         summary="Data-science senior, night owl, heavy load: 15 h/week in 180-minute blocks.",
-        profile={"major": "data science", "year": 4, "study_hours_week": 15,
+        profile={"major": "Data Science", "year": 4, "study_hours_week": 15,
                  "session_minutes": 180, "preferred_time": 4},
         meetings=(_meet("CIS 4626", "Intro to Deep Learning and LLMs", ["Tue", "Thu"], "12:30", "13:45")
-                  + _meet("MATH 3080", "Probability", ["Mon", "Wed"], "17:30", "18:50")),
+                  + _meet("CIS 4526", "Foundations of Machine Learning", ["Tue", "Thu"], "15:30", "16:45")
+                  + _meet("MATH 2101", "Linear Algebra", ["Tue", "Thu"], "11:00", "12:15")
+                  + _meet("CIS 4237", "Intro to Information Visualization", ["Mon", "Wed"], "12:30", "13:45")),
         materials=[("lora_notes.md", "CIS 4626"), ("attention_notes.md", "CIS 4626")],
         turns=[
             Turn("explain lora",
@@ -94,12 +98,14 @@ SCENARIOS: list[Scenario] = [
         ],
     ),
     Scenario(
-        name="jordan_eval",
-        summary="History junior (humanities), afternoons, 10 h/week in 60-minute sessions, no uploads.",
-        profile={"major": "history", "year": 3, "study_hours_week": 10,
+        name="colin_eval",
+        summary="Finance , afternoons, 10 h/week in 60-minute sessions, no uploads.",
+        profile={"major": "Finance", "year": 4, "study_hours_week": 10,
                  "session_minutes": 60, "preferred_time": 2},
-        meetings=(_meet("HIST 2101", "Modern Europe", ["Mon", "Wed", "Fri"], "13:00", "13:50")
-                  + _meet("ENG 2001", "Academic Writing", ["Tue", "Thu"], "11:00", "12:15")),
+        meetings=(_meet("ECON 3564", "International Monetary Economics", ["Mon", "Wed"], "12:30", "13:45")
+                  + _meet("MUST 4762", "Introduction to Music Technology", ["Tue", "Thu"], "09:30", "10:45")
+                  + _meet("BA 4102", "Strategic Management", ["Tue", "Thu"], "11:00", "12:30")
+                  + _meet("FIN 4696", "Seminar in Investment Analysis", ["Tue", "Thu"], "14:00", "15:15")),
         turns=[
             Turn("How do I stop procrastinating on long essays?",
                  "Study advice: no retrieval, techniques fitted to a humanities junior.",
