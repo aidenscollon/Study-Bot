@@ -86,8 +86,11 @@ def test_search_failure_degrades_instead_of_failing(client, profile, conversatio
 
 
 def test_students_never_see_each_others_materials(client, profile, fake_llm):
-    other = client.post("/profiles", json={**profile, "username": "sean"}).json()
-    upload(client, other["profile_id"], "secret.txt", b"Sean's private notes on attention.")
+    from conftest import make_user
+
+    other, headers = make_user(client, "sean")
+    upload(client, other["profile_id"], "secret.txt", b"Sean's private notes on attention.",
+           headers=headers)
     upload(client, profile["profile_id"], "mine.txt", b"My notes on attention.")
     use_router(FixedRouter("course_question"))
     conv = client.post(f"/profiles/{profile['profile_id']}/conversations").json()

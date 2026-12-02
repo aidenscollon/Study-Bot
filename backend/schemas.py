@@ -2,7 +2,7 @@ import json
 from enum import IntEnum
 from typing import Annotated, Any, Literal, Optional
 from datetime import datetime, timezone 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 
 # ============================ PROFILES ============================
@@ -44,8 +44,32 @@ class ProfileBase(BaseModel):
                               use_enum_values=True,
                               str_strip_whitespace=True)
 
+Password = Annotated[
+    str,
+    # Never trim a password: "  secret" and "secret" are different passwords.
+    StringConstraints(strip_whitespace=False),
+    Field(min_length=8, max_length=72, description="8 to 72 characters"),
+]
+
+
 class ProfileCreate(ProfileBase):
-    pass 
+    """Sign-up: the profile fields plus a password (hashed, never stored or returned)."""
+    password: Password
+
+    @field_validator("password")
+    @classmethod
+    def _fits_bcrypt(cls, value: str) -> str:
+        # bcrypt only accepts 72 *bytes*; accented letters and emoji take 2-4 bytes each.
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("password is too long (max 72 bytes)")
+        return value
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    profile_id: int
+    expires_at: "UTCDateTime"
 
 class Profile(ProfileBase):
     profile_id: int = Field(..., description='Unique identifier of a profile')
@@ -270,3 +294,6 @@ class Document(BaseModel):
     created_at: UTCDateTime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+Token.model_rebuild()

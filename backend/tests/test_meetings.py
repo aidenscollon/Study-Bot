@@ -1,8 +1,9 @@
 import pytest
 from sqlalchemy import text
 
-from conftest import MEETING, PROFILE
+from conftest import MEETING, PROFILE, make_user
 from database import db
+from models import CourseMeetingModel
 
 
 def _post(client, pid, *meetings):
@@ -18,12 +19,13 @@ def test_create_and_list_meetings(client, profile):
 
     listed = client.get(f"/profiles/{pid}/meetings").json()
     assert len(listed) == 2
-    assert len(client.get("/meetings").json()) == 2
 
 
-def test_meetings_for_missing_profile_is_404(client):
-    assert _post(client, 999, MEETING).status_code == 404
-    assert client.get("/profiles/999/meetings").status_code == 404
+def test_meetings_for_another_profile_are_403(client, profile):
+    other, _ = make_user(client, "sean")
+    for pid in (other["profile_id"], 999):
+        assert _post(client, pid, MEETING).status_code == 403
+        assert client.get(f"/profiles/{pid}/meetings").status_code == 403
 
 
 @pytest.mark.parametrize(
@@ -58,7 +60,8 @@ def test_deleting_profile_deletes_its_meetings(client, profile):
     pid = profile["profile_id"]
     _post(client, pid, MEETING)
     client.delete(f"/profiles/{pid}")
-    assert client.get("/meetings").json() == []
+    with db.get_session() as s:
+        assert s.query(CourseMeetingModel).count() == 0
 
 
 # ---- database.py regressions ------------------------------------------------

@@ -1,15 +1,16 @@
 """Upload / list / delete course materials, through the API. The knowledge base is the
 offline one from conftest (fake embeddings, temp folder)."""
-from conftest import make_pdf
+from conftest import make_pdf, make_user
 from knowledge_base import get_knowledge_base
 from llm import LLMUnavailableError
 from main import api
 
 
 def upload(client, profile_id, name="week3.txt", data=b"Self-attention lets tokens attend to each other.",
-           course_code=None):
+           course_code=None, headers=None):
     form = {"course_code": course_code} if course_code is not None else {}
-    return client.post(f"/profiles/{profile_id}/documents", files={"file": (name, data)}, data=form)
+    return client.post(f"/profiles/{profile_id}/documents", files={"file": (name, data)}, data=form,
+                       headers=headers)
 
 
 def test_upload_text_file(client, profile, offline_ai):
@@ -35,17 +36,19 @@ def test_bad_upload_is_422_and_nothing_saved(client, profile):
     assert client.get(f"/profiles/{pid}/documents").json() == []
 
 
-def test_upload_for_missing_profile_is_404(client):
-    assert upload(client, 999).status_code == 404
-    assert client.get("/profiles/999/documents").status_code == 404
+def test_upload_for_another_profile_is_403(client, profile):
+    other, _ = make_user(client, "sean")
+    for pid in (other["profile_id"], 999):
+        assert upload(client, pid).status_code == 403
+        assert client.get(f"/profiles/{pid}/documents").status_code == 403
 
 
 def test_list_is_per_profile(client, profile):
     pid = profile["profile_id"]
     upload(client, pid, "a.txt")
     upload(client, pid, "b.md")
-    other = client.post("/profiles", json={**profile, "username": "sean"}).json()
-    upload(client, other["profile_id"], "theirs.txt")
+    other, headers = make_user(client, "sean")
+    assert upload(client, other["profile_id"], "theirs.txt", headers=headers).status_code == 201
     assert [d["filename"] for d in client.get(f"/profiles/{pid}/documents").json()] == ["a.txt", "b.md"]
 
 

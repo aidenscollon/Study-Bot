@@ -3,7 +3,7 @@ it records what it was sent and returns scripted replies."""
 import pytest
 
 import chat
-from conftest import MEETING
+from conftest import MEETING, make_user
 from llm import LLMRateLimitError, LLMResult, get_llm
 from main import api
 from routing import KeywordRouter, RoutingContext, get_router
@@ -70,9 +70,11 @@ def test_create_conversation_with_and_without_title(client, profile):
     assert untitled["title"] is None and untitled["profile_id"] == pid
     assert titled["title"] == "Midterm week"
 
-def test_conversation_for_missing_profile_is_404(client):
-    assert client.post("/profiles/999/conversations").status_code == 404
-    assert client.get("/profiles/999/conversations").status_code == 404
+def test_conversation_for_another_profile_is_403(client, profile):
+    other, _ = make_user(client, "sean")
+    for pid in (other["profile_id"], 999):
+        assert client.post(f"/profiles/{pid}/conversations").status_code == 403
+        assert client.get(f"/profiles/{pid}/conversations").status_code == 403
 
 
 def test_list_is_per_profile_and_most_recent_first(client, profile, fake_llm):
@@ -80,8 +82,8 @@ def test_list_is_per_profile_and_most_recent_first(client, profile, fake_llm):
     first = client.post(f"/profiles/{pid}/conversations").json()
     second = client.post(f"/profiles/{pid}/conversations").json()
     send(client, first, "What is backpropagation?")  # first is now the most recent
-    other = client.post("/profiles", json={**profile, "username": "sean"}).json()
-    client.post(f"/profiles/{other['profile_id']}/conversations")
+    other, headers = make_user(client, "sean")
+    client.post(f"/profiles/{other['profile_id']}/conversations", headers=headers)
 
     ids = [c["conversation_id"] for c in client.get(f"/profiles/{pid}/conversations").json()]
     assert ids == [first["conversation_id"], second["conversation_id"]]
@@ -103,7 +105,10 @@ def test_get_rename_delete(client, conversation):
 def test_deleting_profile_deletes_its_conversations_and_messages(client, profile, conversation, fake_llm):
     send(client, conversation, "What is backpropagation?")
     client.delete(f"/profiles/{profile['profile_id']}")
-    assert client.get(f"/conversations/{conversation['conversation_id']}").status_code == 404
+    from database import db
+    from models import ConversationModel, MessageModel
+    with db.get_session() as s:
+        assert s.query(ConversationModel).count() == 0 and s.query(MessageModel).count() == 0
 
 # --- sending messages ----------------------------------------------------------
 
@@ -194,7 +199,7 @@ def test_llm_failure_returns_its_status_and_saves_nothing(client, conversation, 
     stored = client.get(f"/conversations/{conversation['conversation_id']}").json()
     assert stored["messages"] == [] and stored["title"] is None
 
-def test_message_to_missing_conversation_is_404(client, fake_llm):
+def test_message_to_missing_conversation_is_404(client, profile, fake_llm):
     assert client.post("/conversations/999/messages", json={"content": "hi"}).status_code == 404
 
 

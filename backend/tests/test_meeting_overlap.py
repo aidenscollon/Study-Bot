@@ -1,6 +1,6 @@
 import pytest
 
-from conftest import MEETING, PROFILE
+from conftest import MEETING, PROFILE, make_user
 from database import db
 
 # MEETING is Tue 12:30-13:45
@@ -54,9 +54,10 @@ def test_same_time_on_different_day_is_allowed(client, profile):
 
 
 def test_other_profiles_meetings_dont_count(client, profile):
-    other = client.post("/profiles", json={**PROFILE, "username": "sean"}).json()
+    other, headers = make_user(client, "sean")
     _post(client, profile["profile_id"], MEETING)
-    assert _post(client, other["profile_id"], MEETING).status_code == 201
+    r = client.post(f"/profiles/{other['profile_id']}/meetings", json=[MEETING], headers=headers)
+    assert r.status_code == 201
 
 
 def test_overlap_inside_one_batch_is_409_and_saves_nothing(client, profile):

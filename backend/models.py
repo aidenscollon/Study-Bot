@@ -19,6 +19,9 @@ class ProfileModel(Base):
     study_hours_week = Column(Integer, nullable=False)
     session_minutes = Column(Integer, nullable=False)
     preferred_time = Column(Integer, nullable=False)
+    # bcrypt hash. Default "!" is never a valid hash, so a profile created without a
+    # password (e.g. by a script via database.insert_profile) simply cannot log in.
+    password_hash = Column(String, nullable=False, default="!")
 
     meetings = relationship(
         "CourseMeetingModel",
@@ -34,6 +37,11 @@ class ProfileModel(Base):
 
     documents = relationship(
         "DocumentModel",
+        back_populates="profile",
+        cascade="all, delete-orphan"
+    )
+    sessions = relationship(
+        "AuthSessionModel",
         back_populates="profile",
         cascade="all, delete-orphan"
     )
@@ -126,3 +134,18 @@ class DocumentModel(Base):
     created_at = Column(DateTime, nullable=False, default=_utcnow)
 
     profile = relationship("ProfileModel", back_populates="documents")
+
+
+class AuthSessionModel(Base):
+    """One login. Only a SHA-256 hash of the bearer token is stored (see auth.py)."""
+    __tablename__ = "auth_sessions"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    session_id = Column(Integer, primary_key=True, autoincrement=True)
+    profile_id = Column(Integer, ForeignKey("profiles.profile_id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+    expires_at = Column(DateTime, nullable=False)
+
+    profile = relationship("ProfileModel", back_populates="sessions")

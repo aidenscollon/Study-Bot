@@ -4,6 +4,8 @@ from pathlib import Path
 
 # Must be set BEFORE database.py is imported so tests never touch data/app.db.
 os.environ["APP_DB_PATH"] = str(Path(tempfile.mkdtemp()) / "test.db")
+# Cheapest bcrypt setting, so each test's sign-up and login takes milliseconds, not ~0.5 s.
+os.environ["BCRYPT_ROUNDS"] = "4"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,6 +26,11 @@ PROFILE = {
     "session_minutes": 90,
     "preferred_time": 3,
 }
+
+PASSWORD = "correct-horse-42"
+
+# What POST /profiles (sign-up) takes: the profile fields plus a password.
+SIGNUP = {**PROFILE, "password": PASSWORD}
 
 MEETING = {
     "course_code": "CIS 4626",
@@ -59,12 +66,34 @@ def client():
     return TestClient(api)
 
 
+def register(client, username="aiden", **overrides) -> dict:
+    """Sign up a student through the API; returns the profile JSON. Does not log in."""
+    r = client.post("/profiles", json={**SIGNUP, "username": username, **overrides})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def login(client, username="aiden", password=PASSWORD) -> dict:
+    """Log in; returns the Authorization header to send with requests."""
+    r = client.post("/auth/login", data={"username": username, "password": password})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def make_user(client, username) -> tuple[dict, dict]:
+    """A second student: (profile, auth headers). Pass headers=... to act as them;
+    the client's own default headers stay logged in as the main test student."""
+    profile = register(client, username)
+    return profile, login(client, username)
+
+
 @pytest.fixture()
 def profile(client):
-    """An existing profile, as returned by the API."""
-    r = client.post("/profiles", json=PROFILE)
-    assert r.status_code == 201
-    return r.json()
+    """An existing profile, as returned by the API, with `client` logged in as it:
+    every request the client makes sends this student's bearer token."""
+    created = register(client)
+    client.headers.update(login(client))
+    return created
 
 def make_pdf(pages: list[str]) -> bytes:
     """A minimal valid PDF with one line of text per page ("" = a blank page).

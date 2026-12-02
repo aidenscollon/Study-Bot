@@ -1,37 +1,38 @@
 import pytest
 
-from conftest import PROFILE
+from conftest import PASSWORD, PROFILE, SIGNUP, login, make_user, register
 
 
 def test_create_profile_returns_201_and_id(client):
-    r = client.post("/profiles", json=PROFILE)
+    r = client.post("/profiles", json=SIGNUP)
     assert r.status_code == 201
     body = r.json()
     assert body["profile_id"] >= 1
     assert body["username"] == "aiden"
     assert body["year"] == 4 and body["preferred_time"] == 3
+    assert "password" not in body and "password_hash" not in body
 
 
 def test_duplicate_username_is_409(client, profile):
-    assert client.post("/profiles", json=PROFILE).status_code == 409
+    assert client.post("/profiles", json=SIGNUP).status_code == 409
 
 
-def test_get_by_id_and_by_username(client, profile):
+def test_get_own_profile_by_id_and_me(client, profile):
     pid = profile["profile_id"]
-    r = client.get("/profiles/by-username/aiden")
-    print(r.status_code, r.json())
-    assert r.json()["profile_id"] == pid
     assert client.get(f"/profiles/{pid}").json()["username"] == "aiden"
-    assert client.get("/profiles/by-username/aiden").json()["profile_id"] == pid
+    assert client.get("/auth/me").json()["profile_id"] == pid
 
 
-def test_get_missing_profile_is_404(client):
-    assert client.get("/profiles/999").status_code == 404
-    assert client.get("/profiles/by-username/nobody").status_code == 404
+def test_other_or_missing_profile_is_403(client, profile):
+    other, _ = make_user(client, "sean")
+    assert client.get(f"/profiles/{other['profile_id']}").status_code == 403
+    assert client.get("/profiles/999").status_code == 403
 
 
-def test_list_profiles(client, profile):
-    assert [p["username"] for p in client.get("/profiles").json()] == ["aiden"]
+def test_list_everyone_endpoints_are_gone(client, profile):
+    # Removed with login: they exposed every student's data.
+    assert client.get("/profiles").status_code == 405           # only POST (sign-up) remains
+    assert client.get("/profiles/by-username/aiden").status_code == 404
 
 
 def test_patch_updates_only_given_fields(client, profile):
@@ -42,8 +43,8 @@ def test_patch_updates_only_given_fields(client, profile):
 
 
 def test_patch_to_taken_username_is_409(client, profile):
-    other = client.post("/profiles", json={**PROFILE, "username": "sean"}).json()
-    r = client.patch(f"/profiles/{other['profile_id']}", json={"username": "aiden"})
+    register(client, "sean")
+    r = client.patch(f"/profiles/{profile['profile_id']}", json={"username": "sean"})
     assert r.status_code == 409
 
 
@@ -66,11 +67,12 @@ def test_patch_null_is_rejected(client, profile):
     ],
 )
 def test_invalid_profile_fields_are_422(client, bad):
-    assert client.post("/profiles", json={**PROFILE, **bad}).status_code == 422
+    assert client.post("/profiles", json={**SIGNUP, **bad}).status_code == 422
 
 
 def test_delete_profile(client, profile):
     pid = profile["profile_id"]
     assert client.delete(f"/profiles/{pid}").status_code == 204
-    assert client.get(f"/profiles/{pid}").status_code == 404
-    assert client.delete(f"/profiles/{pid}").status_code == 404
+    # the account and its login sessions are gone
+    assert client.get(f"/profiles/{pid}").status_code == 401
+    assert client.post("/auth/login", data={"username": "aiden", "password": PASSWORD}).status_code == 401

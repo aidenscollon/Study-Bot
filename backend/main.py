@@ -14,8 +14,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+import auth
 import conversations
 import documents
+from auth import ensure_owner, get_current_profile, hash_password, require_own_profile
 from database import get_db
 from knowledge_base import KnowledgeBase, get_knowledge_base
 from llm import LLMError
@@ -38,6 +40,7 @@ api.add_middleware(
     allow_headers=["*"],
 )
 
+api.include_router(auth.router)
 api.include_router(conversations.router)
 api.include_router(documents.router)
 
@@ -51,13 +54,6 @@ def _llm_error(request: Request, exc: LLMError) -> JSONResponse:
     raised, becomes its status code plus a friendly message. Details go to the log only."""
     logging.getLogger("llm").warning("%s %s -> %r", request.method, request.url.path, exc)
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.user_message})
-
-def _get_profile_or_404(db: Session, 
-                        profile_id: int) -> ProfileModel:
-    profile = db.get(ProfileModel, profile_id)
-    if profile is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profile not found")
-    return profile
 
 def _raise_if_overlap(label: str, day: str, start: str, end: str, others) -> None:
     """409 if (day, start, end) overlaps any meeting in `others` on the same day.
@@ -73,24 +69,13 @@ def _raise_if_overlap(label: str, day: str, start: str, end: str, others) -> Non
                 f"{o.course_code} ({o.meeting_day} {o.start_time}–{o.end_time})",
             )
 
-@api.get('/profiles', 
-         response_model=List[Profile])
-def get_profiles(db: Session = Depends(get_db)):
-    return db.scalars(select(ProfileModel))
-
-@api.get("/profiles/by-username/{username}",
-         response_model=Profile)
-def get_profile_by_username(username: str,
-                            db: Session = Depends(get_db)):
-    profile = db.scalar(select(ProfileModel).where(ProfileModel.username == username))
-    if profile is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profile not found")
-    return profile
+# GET /profiles (everyone) and GET /profiles/by-username were removed when login was
+# added: they exposed every student's data. Use POST /auth/login + GET /auth/me instead.
 
 @api.get("/profiles/{profile_id}", 
          response_model=Profile)
-def get_profile(profile_id: int, db: Session = Depends(get_db)):
-    return _get_profile_or_404(db, profile_id)
+def get_profile(profile: ProfileModel = Depends(require_own_profile)):
+    return profile
 
 
 
@@ -98,7 +83,9 @@ def get_profile(profile_id: int, db: Session = Depends(get_db)):
           response_model=Profile,
           status_code=status.HTTP_201_CREATED)
 def create_profile(profile: ProfileCreate, db: Session = Depends(get_db)):
-    new_profile = ProfileModel(**profile.model_dump()) 
+    """Sign up (no login needed). Then log in with POST /auth/login."""
+    new_profile = ProfileModel(**profile.model_dump(exclude={"password"}),
+                               password_hash=hash_password(profile.password))
     db.add(new_profile)
     try: 
         db.commit() 
@@ -112,10 +99,9 @@ def create_profile(profile: ProfileCreate, db: Session = Depends(get_db)):
 
 @api.patch('/profiles/{profile_id}', 
            response_model=Profile)
-def update_profile(profile_id: int, 
-                   profile_update: ProfileUpdate, 
+def update_profile(profile_update: ProfileUpdate, 
+                   profile: ProfileModel = Depends(require_own_profile),
                    db: Session = Depends(get_db)):
-    profile = _get_profile_or_404(db, profile_id)
 
     # Only the fields the client sent. Explicit nulls are already rejected by ProfileUpdate.
     for key, value in profile_update.model_dump(exclude_unset=True).items():
@@ -132,12 +118,11 @@ def update_profile(profile_id: int,
 
 @api.delete('/profiles/{profile_id}',
             status_code=status.HTTP_204_NO_CONTENT)
-def delete_profile(profile_id: int, 
+def delete_profile(profile: ProfileModel = Depends(require_own_profile),
                    db: Session = Depends(get_db),
                    kb: KnowledgeBase = Depends(get_knowledge_base)):
-    profile = _get_profile_or_404(db, profile_id)
     if profile.documents:  # remove their course-material chunks from the vector store too
-        kb.delete_profile(profile_id)
+        kb.delete_profile(profile.profile_id)
     db.delete(profile)
 
     db.commit() 
@@ -145,10 +130,10 @@ def delete_profile(profile_id: int,
 @api.post('/profiles/{profile_id}/meetings', 
           response_model=List[CourseMeeting],
           status_code=status.HTTP_201_CREATED)
-def create_course_meetings(profile_id: int, 
-                           meetings: List[CourseMeetingCreate], 
+def create_course_meetings(meetings: List[CourseMeetingCreate], 
+                           profile: ProfileModel = Depends(require_own_profile),
                            db: Session = Depends(get_db)):
-    _get_profile_or_404(db, profile_id)
+    profile_id = profile.profile_id
 
     existing = db.scalars(
         select(CourseMeetingModel).where(CourseMeetingModel.profile_id == profile_id)
@@ -168,10 +153,9 @@ def create_course_meetings(profile_id: int,
 
 @api.patch("/meetings/{meeting_id}", response_model=CourseMeeting)
 def update_course_meeting(
-    meeting_id: int, update: CourseMeetingUpdate, db: Session = Depends(get_db)):
-    meeting = db.get(CourseMeetingModel, meeting_id)
-    if meeting is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Meeting not found")
+    meeting_id: int, update: CourseMeetingUpdate, db: Session = Depends(get_db),
+    current: ProfileModel = Depends(get_current_profile)):
+    meeting = ensure_owner(db.get(CourseMeetingModel, meeting_id), current, "Meeting")
 
     changes = update.model_dump(exclude_unset=True)
 
@@ -204,27 +188,21 @@ def update_course_meeting(
 
 @api.get('/profiles/{profile_id}/meetings', 
          response_model=List[CourseMeeting])
-def get_profile_meetings(profile_id: int, db: Session = Depends(get_db)):
-    
-    _get_profile_or_404(db, profile_id)
-    statement = select(CourseMeetingModel).where(CourseMeetingModel.profile_id == profile_id)
+def get_profile_meetings(profile: ProfileModel = Depends(require_own_profile),
+                         db: Session = Depends(get_db)):
+    statement = select(CourseMeetingModel).where(CourseMeetingModel.profile_id == profile.profile_id)
 
     return db.scalars(statement).all()
 
 
-@api.get('/meetings', 
-         response_model=List[CourseMeeting])
-def get_all_meetings(db: Session = Depends(get_db)):
-    return db.scalars(select(CourseMeetingModel)).all()
+# GET /meetings (everyone's meetings) was removed when login was added.
 
 
 @api.delete('/meetings/{meeting_id}',
             status_code=status.HTTP_204_NO_CONTENT)
-def delete_course_meeting(meeting_id: int, db: Session = Depends(get_db)):
-    meeting = db.get(CourseMeetingModel, meeting_id)
-
-    if meeting is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Meeting not found")
+def delete_course_meeting(meeting_id: int, db: Session = Depends(get_db),
+                          current: ProfileModel = Depends(get_current_profile)):
+    meeting = ensure_owner(db.get(CourseMeetingModel, meeting_id), current, "Meeting")
 
     db.delete(meeting)
     db.commit()

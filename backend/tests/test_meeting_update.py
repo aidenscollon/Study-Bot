@@ -87,5 +87,5 @@ def test_failed_patch_does_not_modify_the_meeting(client, profile, meeting):
     assert stored["end_time"] == MEETING["end_time"]
 
 
-def test_patch_missing_meeting_is_404(client):
+def test_patch_missing_meeting_is_404(client, profile):
     assert client.patch("/meetings/999", json={"meeting_day": "Mon"}).status_code == 404
