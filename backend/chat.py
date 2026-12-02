@@ -5,26 +5,45 @@ the routes stay thin. Pipeline for each student message:
 
   1. sanitize the text                         (user_prompt_builder.sanitize_request)
   2. read this conversation's history          (messages table)
-  3. route it                                  (routing.RequestRouter)
-  4. build the system prompt for that route    (prompt_builder; one prompt for now)
-  5. build this turn's user prompt             (user_prompt_builder)
-  6. call the LLM with history + this turn     (llm.LLMClient)
-  7. detect whether the reply is a schedule, number it, save the user/assistant pair
+  3. route it                                  (routing: LangChain router, keyword fallback)
+  4. course_question only: retrieve excerpts   (knowledge_base: Chroma MMR, this student only)
+  5. build the system prompt for that route    (prompt_builder + SYSTEM_PROMPTS)
+  6. build this turn's user prompt             (user_prompt_builder)
+  7. call the LLM with history + this turn     (llm.LLMClient)
+  8. detect whether the reply is a schedule, number it, save the user/assistant pair
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import re
-from dataclasses import dataclass
-from typing import Sequence
+from dataclasses import asdict, dataclass
+from typing import Any, Sequence
 
 from sqlalchemy.orm import Session
 
 from llm import ChatMessage, LLMClient, LLMResult
 from models import ConversationModel, MessageModel, _utcnow
 from prompt_builder import build_system_prompt
-from routing import RequestRouter, Route, RoutingContext, route_to_kind
-from user_prompt_builder import build_user_prompt, sanitize_request
+from routing import RequestRouter, Route, RoutingContext, RoutingDecision, route_to_kind
+from user_prompt_builder import (
+    NO_UPLOADS,
+    SEARCH_UNAVAILABLE,
+    build_materials_section,
+    build_question_prompt,
+    build_user_prompt,
+    sanitize_request,
+)
+
+log = logging.getLogger(__name__)
+
+# Which system prompt each route uses (files in prompts/).
+SYSTEM_PROMPTS: dict[str, str] = {
+    "schedule": "system_prompt.md",
+    "course_question": "tutor_system_prompt.md",
+    "study_advice": "advice_system_prompt.md",
+}
 
 # Earlier turns sent with each request. Older ones are dropped to bound cost; the
 # latest schedule is always kept (see _select_history), so follow-ups still work.
@@ -52,9 +71,40 @@ def is_schedule_reply(text: str) -> bool:
 
 
 def system_prompt_for(route: Route, profile, meetings) -> str:
-    """One system prompt for every route for now. When the tutor (course_question) and
-    advice prompts are written, branch here."""
-    return build_system_prompt(profile, meetings)
+    return build_system_prompt(profile, meetings, template=SYSTEM_PROMPTS[route])
+
+
+@dataclass(frozen=True)
+class Retrieval:
+    materials_section: str
+    sources: list[Any]  # knowledge_base.Source
+
+
+def retrieve_materials(kb: Any, profile, query: str) -> Retrieval:
+    """Search this student's course materials. Never raises: if there is nothing to
+    search or the search fails (e.g. the embedding API is down), the tutor is told so
+    and answers from general knowledge instead of the whole chat failing."""
+    from knowledge_base import format_docs, to_sources
+
+    if not profile.documents:
+        return Retrieval(build_materials_section(None, NO_UPLOADS), [])
+    if kb is None:
+        return Retrieval(build_materials_section(None, SEARCH_UNAVAILABLE), [])
+    try:
+        docs = kb.retrieve(profile.profile_id, query)
+    except Exception as exc:
+        log.warning("Course-material search failed for profile %s: %r", profile.profile_id, exc)
+        return Retrieval(build_materials_section(None, SEARCH_UNAVAILABLE), [])
+    if not docs:
+        return Retrieval(build_materials_section(None, NO_UPLOADS), [])
+    return Retrieval(build_materials_section(format_docs(docs)), to_sources(docs))
+
+
+def _as_decision(result: Any, text: str) -> RoutingDecision:
+    """Accept a RoutingDecision, or a bare route string from a simple custom router."""
+    if isinstance(result, RoutingDecision):
+        return result
+    return RoutingDecision(route=result, search_query=text, router="keyword")
 
 
 def _history_message(m: MessageModel) -> ChatMessage:
@@ -85,7 +135,7 @@ def _select_history(messages: Sequence[MessageModel]) -> list[MessageModel]:
 
 
 def send_message(db: Session, conversation: ConversationModel, text: str,
-                 llm: LLMClient, router: RequestRouter) -> TurnResult:
+                 llm: LLMClient, router: RequestRouter, kb: Any = None) -> TurnResult:
     """Run one turn and save it. Raises ValueError for a bad message (-> 422) and
     llm.LLMError if the model call fails; in both cases nothing is saved, so the
     student can simply resend and the history stays a clean user/assistant alternation.
@@ -95,15 +145,26 @@ def send_message(db: Session, conversation: ConversationModel, text: str,
     history = list(conversation.messages)
     assistant_turns = [m for m in history if m.role == "assistant"]
     schedule_versions = max((m.schedule_version or 0 for m in assistant_turns), default=0)
+    user_turns = [m for m in history if m.role == "user"]
     context = RoutingContext(
         last_reply_was_schedule=bool(assistant_turns and assistant_turns[-1].is_schedule),
         has_schedule=schedule_versions > 0,
+        previous_user_message=user_turns[-1].content if user_turns else "",
     )
-    route = router.route(request, context)
+    decision = _as_decision(router.route(request, context), request)
+    route = decision.route
 
     profile = conversation.profile
     system_prompt = system_prompt_for(route, profile, profile.meetings)
-    user_prompt = build_user_prompt(request, profile, schedule_versions, kind=route_to_kind(route))
+    sources: list[Any] = []
+    if route == "schedule":
+        user_prompt = build_user_prompt(request, profile, schedule_versions, kind=route_to_kind(route))
+    elif route == "course_question":
+        retrieval = retrieve_materials(kb, profile, decision.search_query)
+        sources = retrieval.sources
+        user_prompt = build_question_prompt(request, profile, route, retrieval.materials_section)
+    else:
+        user_prompt = build_question_prompt(request, profile, route)
 
     messages = [_history_message(m) for m in _select_history(history)]
     messages.append(ChatMessage("user", user_prompt))
@@ -112,7 +173,11 @@ def send_message(db: Session, conversation: ConversationModel, text: str,
     reply = _LEAKED_LABEL.sub("", result.text, count=1)
     schedule = is_schedule_reply(reply)
 
-    user_msg = MessageModel(role="user", content=request, route=route, prompt=user_prompt)
+    user_msg = MessageModel(
+        role="user", content=request, route=route, router=decision.router,
+        search_query=decision.search_query if route == "course_question" else None,
+        prompt=user_prompt,
+    )
     assistant_msg = MessageModel(
         role="assistant",
         content=reply,
@@ -123,6 +188,7 @@ def send_message(db: Session, conversation: ConversationModel, text: str,
         output_tokens=result.output_tokens,
         thinking_tokens=result.thinking_tokens,
         truncated=result.truncated,
+        sources=json.dumps([asdict(src) for src in sources]) if sources else None,
     )
     conversation.messages.extend([user_msg, assistant_msg])
     if not conversation.title:

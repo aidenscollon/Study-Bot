@@ -140,3 +140,41 @@ def _format_example() -> str:
         {"few_shot_example": _read("few_shot_example.md").strip()},
     )
     return section.strip()
+
+
+# ---------------------------------------------------------------------------
+# course_question / study_advice routes
+# ---------------------------------------------------------------------------
+
+# Stops retrieved text from closing the <course_materials> block early.
+_MATERIALS_TAG = re.compile(r"</?\s*course_materials\s*>", re.IGNORECASE)
+
+NO_UPLOADS = "the student has not uploaded any course materials yet."
+SEARCH_UNAVAILABLE = "the course-material search is unavailable right now."
+
+
+def build_materials_section(retrieved_context: str | None, reason: str = NO_UPLOADS) -> str:
+    """The excerpts block for a course question, or a note saying why there are none."""
+    if retrieved_context and retrieved_context.strip():
+        return render_template(_read("course_materials_section.md"),
+                               {"retrieved_context": _MATERIALS_TAG.sub("", retrieved_context).strip()})
+    return render_template(_read("course_materials_none.md"), {"reason": reason})
+
+
+def build_question_prompt(request_text: str, profile: Any, route: str,
+                          materials_section: str = "") -> str:
+    """This turn's user prompt for the course_question (tutor + RAG) and study_advice routes."""
+    request = sanitize_request(request_text)
+    values = profile_values(profile, [])
+    values.update(
+        student_request=request,
+        context_block=build_context_block("general", values),
+    )
+    if route == "course_question":
+        values["materials_section"] = materials_section or build_materials_section(None)
+        template = "user_prompt_course.md"
+    elif route == "study_advice":
+        template = "user_prompt_advice.md"
+    else:
+        raise ValueError(f"build_question_prompt does not handle route {route!r}")
+    return re.sub(r"\n{3,}", "\n\n", render_template(_read(template), values))

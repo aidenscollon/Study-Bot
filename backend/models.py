@@ -32,6 +32,12 @@ class ProfileModel(Base):
         cascade="all, delete-orphan"
     )
 
+    documents = relationship(
+        "DocumentModel",
+        back_populates="profile",
+        cascade="all, delete-orphan"
+    )
+
 class CourseMeetingModel(Base):
     __tablename__ = 'course_meetings'
     __table_args__ = {"sqlite_autoincrement": True}
@@ -86,6 +92,8 @@ class MessageModel(Base):
 
     # user turns only
     route = Column(String, nullable=True)        # "schedule" | "course_question" | "study_advice"
+    router = Column(String, nullable=True)       # who decided: "langchain" | "keyword" | "fallback"
+    search_query = Column(Text, nullable=True)   # what the course materials were searched for
     prompt = Column(Text, nullable=True)         # the full user prompt sent (for the report/demo)
 
     # assistant turns only
@@ -96,5 +104,25 @@ class MessageModel(Base):
     output_tokens = Column(Integer, nullable=True)
     thinking_tokens = Column(Integer, nullable=True)
     truncated = Column(Boolean, nullable=False, default=False)
+    sources = Column(Text, nullable=True)        # JSON list of the excerpts given to the model (RAG)
 
     conversation = relationship("ConversationModel", back_populates="messages")
+
+
+class DocumentModel(Base):
+    """A course-material file a student uploaded. Its text lives in the vector store
+    (knowledge_base.py) as chunks tagged with this document_id; this row is the index."""
+    __tablename__ = "documents"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    document_id = Column(Integer, primary_key=True, autoincrement=True)
+    profile_id = Column(Integer, ForeignKey("profiles.profile_id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    filename = Column(String, nullable=False)
+    course_code = Column(String, nullable=True)
+    pages = Column(Integer, nullable=False)
+    chunks = Column(Integer, nullable=False)
+    characters = Column(Integer, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+
+    profile = relationship("ProfileModel", back_populates="documents")

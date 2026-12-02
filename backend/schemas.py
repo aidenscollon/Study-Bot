@@ -1,7 +1,8 @@
+import json
 from enum import IntEnum
 from typing import Annotated, Any, Literal, Optional
 from datetime import datetime, timezone 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 
 # ============================ PROFILES ============================
@@ -202,6 +203,10 @@ class Message(BaseModel):
     created_at: UTCDateTime
     # user turns
     route: Optional[Route] = Field(None, description="Which pipeline handled the request")
+    router: Optional[Literal["langchain", "keyword", "fallback"]] = Field(
+        None, description="Which router chose the route (fallback = LangChain router failed)")
+    search_query: Optional[str] = Field(
+        None, description="What the course materials were searched for (course questions)")
     prompt: Optional[str] = Field(None, description="The full user prompt that was sent to the model")
     # assistant turns
     is_schedule: bool = False
@@ -211,8 +216,30 @@ class Message(BaseModel):
     output_tokens: Optional[int] = None
     thinking_tokens: Optional[int] = None
     truncated: bool = False
+    sources: list["Source"] = Field(
+        default_factory=list, description="Course-material excerpts the reply could cite as [Source N]")
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("sources", mode="before")
+    @classmethod
+    def _sources_from_json(cls, value: Any) -> Any:
+        # Stored as a JSON string in the messages table.
+        if value is None:
+            return []
+        return json.loads(value) if isinstance(value, str) else value
+
+
+class Source(BaseModel):
+    n: int = Field(..., description="The N in [Source N] as cited in the reply")
+    document_id: int
+    filename: str
+    page: Optional[int] = None
+    course_code: Optional[str] = None
+    snippet: str = Field(..., description="The start of the excerpt, for display")
+
+
+Message.model_rebuild()
 
 
 class ConversationDetail(Conversation):
@@ -228,3 +255,18 @@ class MessageCreate(BaseModel):
 class TurnResponse(BaseModel):
     user_message: Message
     assistant_message: Message
+
+
+# ============================ DOCUMENTS (course materials for RAG) ============================
+
+class Document(BaseModel):
+    document_id: int
+    profile_id: int
+    filename: str
+    course_code: Optional[str] = None
+    pages: int = Field(..., description="Pages with extractable text")
+    chunks: int = Field(..., description="Chunks stored in the vector database")
+    characters: int
+    created_at: UTCDateTime
+
+    model_config = ConfigDict(from_attributes=True)

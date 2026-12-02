@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 import chat
 from database import get_db
+from knowledge_base import KnowledgeBase, get_knowledge_base
 from llm import LLMClient, LLMError, get_llm
 from models import ConversationModel, ProfileModel
 from routing import RequestRouter, get_router
@@ -99,7 +100,8 @@ def send_message(conversation_id: int,
                  body: MessageCreate,
                  db: Session = Depends(get_db),
                  llm: LLMClient = Depends(get_llm),
-                 request_router: RequestRouter = Depends(get_router)):
+                 request_router: RequestRouter = Depends(get_router),
+                 kb: KnowledgeBase = Depends(get_knowledge_base)):
     """Send the student's message; returns the saved request and the AI reply.
 
     Errors: 422 bad message or blocked by the AI's safety filter, 429 AI rate limit,
@@ -107,7 +109,7 @@ def send_message(conversation_id: int,
     """
     conversation = _get_conversation_or_404(db, conversation_id)
     try:
-        turn = chat.send_message(db, conversation, body.content, llm, request_router)
+        turn = chat.send_message(db, conversation, body.content, llm, request_router, kb)
     except ValueError as e:
         db.rollback()
         raise HTTPException(422, str(e))

@@ -70,8 +70,21 @@ def format_meetings(meetings: Iterable[Any]) -> str:
     return "\n".join(lines)
 
 
+def format_courses(meetings: Iterable[Any]) -> str:
+    """'CIS 4626 (Intro to Deep Learning), MATH 3080' -- each course once, in code order."""
+    names: dict[str, str | None] = {}
+    for m in meetings:
+        names.setdefault(m.course_code, None)
+        if m.course_name and not names[m.course_code]:
+            names[m.course_code] = m.course_name
+    if not names:
+        return "none on file"
+    return ", ".join(f"{code} ({name})" if name else code for code, name in sorted(names.items()))
+
+
 def profile_values(profile: Any, meetings: Iterable[Any]) -> dict[str, str]:
     """Placeholder -> text. Works with ORM models, Pydantic models, or any object with the fields."""
+    meetings = list(meetings)  # used twice below; a generator would be empty the second time
     year = _to_int(profile.year)
     pref = _to_int(profile.preferred_time)
     hours = _to_int(profile.study_hours_week)
@@ -99,6 +112,7 @@ def profile_values(profile: Any, meetings: Iterable[Any]) -> dict[str, str]:
         "preferred_time_label": label,
         "preferred_time_window": window,
         "meetings_block": format_meetings(meetings),
+        "courses_list": format_courses(meetings),
     }
 
 
@@ -112,11 +126,16 @@ def render_template(template: str, values: dict[str, str]) -> str:
     return _PLACEHOLDER.sub(_sub, template)
 
 
-def load_system_prompt_template() -> str:
+def load_system_prompt_template(filename: str = SYSTEM_PROMPT_FILE) -> str:
     # Read on every call (not cached) so edits to the .md file apply without a restart.
-    return (PROMPTS_DIR / SYSTEM_PROMPT_FILE).read_text(encoding="utf-8")
+    return (PROMPTS_DIR / filename).read_text(encoding="utf-8")
 
 
-def build_system_prompt(profile: Any, meetings: Iterable[Any]) -> str:
-    """The full system prompt for this student. Rebuilt every turn so profile edits apply at once."""
-    return render_template(load_system_prompt_template(), profile_values(profile, list(meetings)))
+def build_system_prompt(profile: Any, meetings: Iterable[Any],
+                        template: str = SYSTEM_PROMPT_FILE) -> str:
+    """The full system prompt for this student. Rebuilt every turn so profile edits apply at once.
+
+    template: which prompts/*.md file to use. The schedule prompt is the default; the
+    tutor and study-advice routes pass their own (see chat.SYSTEM_PROMPTS)."""
+    return render_template(load_system_prompt_template(template),
+                           profile_values(profile, list(meetings)))

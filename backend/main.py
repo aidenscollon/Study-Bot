@@ -15,7 +15,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import conversations
+import documents
 from database import get_db
+from knowledge_base import KnowledgeBase, get_knowledge_base
 from llm import LLMError
 from models import CourseMeetingModel, ProfileModel
 from schemas import (
@@ -36,7 +38,8 @@ api.add_middleware(
     allow_headers=["*"],
 )
 
-api.include_router(conversations.router) 
+api.include_router(conversations.router)
+api.include_router(documents.router)
 
 # GET, POST, PUT, DELETE
 # POST create new element
@@ -130,8 +133,12 @@ def update_profile(profile_id: int,
 @api.delete('/profiles/{profile_id}',
             status_code=status.HTTP_204_NO_CONTENT)
 def delete_profile(profile_id: int, 
-                   db: Session = Depends(get_db)):
-    db.delete(_get_profile_or_404(db, profile_id))
+                   db: Session = Depends(get_db),
+                   kb: KnowledgeBase = Depends(get_knowledge_base)):
+    profile = _get_profile_or_404(db, profile_id)
+    if profile.documents:  # remove their course-material chunks from the vector store too
+        kb.delete_profile(profile_id)
+    db.delete(profile)
 
     db.commit() 
 

@@ -257,7 +257,7 @@ def test_long_history_without_schedule_is_just_trimmed():
 
 def test_keyword_router(text, last_was_schedule, expected):
     ctx = RoutingContext(last_reply_was_schedule=last_was_schedule, has_schedule=last_was_schedule)
-    assert KeywordRouter().route(text, ctx) == expected
+    assert KeywordRouter().route(text, ctx).route == expected
 
 
 def test_schedule_detection():
