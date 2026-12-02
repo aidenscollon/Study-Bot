@@ -287,3 +287,27 @@ def test_timestamps_are_marked_as_utc(client, conversation, fake_llm):
     assert r["user_message"]["created_at"].endswith("Z")
     got = client.get(f"/conversations/{conversation['conversation_id']}").json()
     assert got["created_at"].endswith("Z") and got["updated_at"].endswith("Z")
+
+def test_cut_off_reply_is_a_502_and_nothing_is_saved(client, conversation, fake_llm):
+    """A reply still truncated after llm.py's retry must not be shown or saved: it could
+    otherwise become a broken schedule version that later follow-ups build on."""
+    from llm import LLMResult, LLMTruncatedError
+
+    class CutOff:
+        def generate(self, system_prompt, messages):
+            return LLMResult(text="## Assessment\nok\n\n## Weekly Schedule\n\n| Day", model="fake",
+                             finish_reason="MAX_TOKENS", output_tokens=900, thinking_tokens=7000,
+                             truncated=True, retried=True)
+
+    api.dependency_overrides[get_llm] = CutOff
+    r = send(client, conversation, "Make me a study plan for this week")
+    assert r.status_code == 502
+    assert r.json() == {"detail": LLMTruncatedError.user_message}
+    stored = client.get(f"/conversations/{conversation['conversation_id']}").json()
+    assert stored["messages"] == [] and stored["title"] is None
+
+    # the next attempt works normally and starts at version 1, not 2
+    fake_llm.replies = [SCHEDULE_REPLY]
+    api.dependency_overrides[get_llm] = lambda: fake_llm
+    reply = send(client, conversation, "Make me a study plan for this week").json()["assistant_message"]
+    assert reply["schedule_version"] == 1

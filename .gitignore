@@ -10,5 +10,5 @@ __pycache__/
 # macOS Finder files
 .DS_Store
 
-# evaluation runs made with --offline (fake model) are only harness checks
-evaluation/results/*-offline/
+# evaluation runs 
+evaluation/results/

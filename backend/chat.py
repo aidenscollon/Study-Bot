@@ -23,7 +23,7 @@ from typing import Any, Sequence
 
 from sqlalchemy.orm import Session
 
-from llm import ChatMessage, LLMClient, LLMResult
+from llm import ChatMessage, LLMClient, LLMResult, LLMTruncatedError
 from models import ConversationModel, MessageModel, _utcnow
 from prompt_builder import build_system_prompt
 from routing import RequestRouter, Route, RoutingContext, RoutingDecision, route_to_kind
@@ -169,6 +169,13 @@ def send_message(db: Session, conversation: ConversationModel, text: str,
     messages = [_history_message(m) for m in _select_history(history)]
     messages.append(ChatMessage("user", user_prompt))
     result: LLMResult = llm.generate(system_prompt, messages)
+    if result.truncated:
+        # Still cut off after llm.py's retry. Saving it would show the student half a
+        # reply and could store a broken schedule as the next version, which later
+        # follow-ups would then build on. Fail instead (nothing is saved).
+        raise LLMTruncatedError(
+            f"Reply cut off at the output-token limit (model {result.model}, "
+            f"{result.output_tokens} output + {result.thinking_tokens} thinking tokens)")
 
     reply = _LEAKED_LABEL.sub("", result.text, count=1)
     schedule = is_schedule_reply(reply)

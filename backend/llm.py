@@ -10,8 +10,10 @@ Configuration (read from the environment, so put it in .env):
     GEMINI_API_KEY          required. Never commit it.
     GEMINI_MODEL            required. The model id, e.g. a current Gemini Flash model.
     LLM_TEMPERATURE         optional, default 0.4 (consistent schedules, a little variety).
-    LLM_MAX_OUTPUT_TOKENS   optional, default 4096. Includes the model's hidden reasoning
-                            ("thinking") tokens on models that think, so keep it generous.
+    LLM_MAX_OUTPUT_TOKENS   optional, default 8192. Includes the model's hidden reasoning
+                            ("thinking") tokens on models that think, so keep it generous:
+                            you pay for tokens used, not for the limit. A reply that hits the
+                            limit is retried once with double the limit (see generate).
     LLM_TIMEOUT_SECONDS     optional, default 60.
 
 Usage in a FastAPI route:
@@ -22,14 +24,16 @@ Tests replace `get_llm` with a fake via `api.dependency_overrides`, so they neve
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, Literal, Protocol, Sequence
 
 Role = Literal["user", "assistant"]
 
 DEFAULT_TEMPERATURE = 0.4
-DEFAULT_MAX_OUTPUT_TOKENS = 4096
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+# A cut-off reply is retried once with double the limit, but never above this.
+MAX_OUTPUT_TOKENS_CEILING = 65536
 DEFAULT_TIMEOUT_SECONDS = 60
 RETRY_ATTEMPTS = 3
 # Rate limits and temporary server trouble are worth retrying; a bad request is not.
@@ -58,7 +62,8 @@ class LLMResult:
     input_tokens: int | None = None
     output_tokens: int | None = None
     thinking_tokens: int | None = None
-    truncated: bool = False  # True if the reply hit the output-token limit
+    truncated: bool = False  # True if the reply hit the output-token limit (even after the retry)
+    retried: bool = False    # True if the first attempt was cut off and the call was repeated
     raw: Any = field(default=None, repr=False, compare=False)  # provider response, for debugging
 
 
@@ -93,6 +98,14 @@ class LLMBlockedError(LLMError):
     status_code = 422
     user_message = ("The AI could not answer that request. "
                     "Try rephrasing it as a study or scheduling question.")
+
+
+class LLMTruncatedError(LLMError):
+    """The reply was cut off at the output-token limit, even after a retry with more room.
+    Raised by chat.py so a half-finished reply is never shown or saved."""
+    status_code = 502
+    user_message = ("The reply was too long and got cut off. "
+                    "Please try again, or ask for something shorter.")
 
 
 class LLMEmptyResponseError(LLMError):
@@ -190,13 +203,13 @@ class GeminiClient:
             for m in messages
         ]
 
-    def build_config(self, system_prompt: str) -> Any:
+    def build_config(self, system_prompt: str, max_output_tokens: int | None = None) -> Any:
         from google.genai import types
 
         return types.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=self.temperature,
-            max_output_tokens=self.max_output_tokens,
+            max_output_tokens=max_output_tokens or self.max_output_tokens,
         )
 
     # -- the call -----------------------------------------------------------
@@ -206,11 +219,23 @@ class GeminiClient:
         if not system_prompt.strip():
             raise ValueError("system_prompt cannot be empty")
 
+        result = self._call(system_prompt, messages, self.max_output_tokens)
+        if result.truncated and self.max_output_tokens < MAX_OUTPUT_TOKENS_CEILING:
+            # Cut off at the limit. On thinking models the hidden reasoning shares this
+            # budget, so a long plan can use it up before the visible reply is finished.
+            # Try once more with twice the room; the caller decides what to do if the
+            # reply is still cut off (chat.py refuses to save it).
+            bigger = min(self.max_output_tokens * 2, MAX_OUTPUT_TOKENS_CEILING)
+            result = replace(self._call(system_prompt, messages, bigger), retried=True)
+        return result
+
+    def _call(self, system_prompt: str, messages: Sequence[ChatMessage],
+              max_output_tokens: int) -> LLMResult:
         try:
             response = self._client.models.generate_content(
                 model=self.model,
                 contents=self.to_contents(messages),
-                config=self.build_config(system_prompt),
+                config=self.build_config(system_prompt, max_output_tokens),
             )
         except Exception as exc:  # translated below; anything unknown is re-raised
             raise _translate_error(exc) from exc

@@ -255,3 +255,65 @@ def test_get_llm_is_lazy_and_cached(monkeypatch):
         assert llm.get_llm() is llm.get_llm()
     finally:
         llm.get_llm.cache_clear()
+
+# --- truncation retry ----------------------------------------------------------
+
+class SequenceModels:
+    """Returns the given responses in order, recording each call's token limit."""
+
+    def __init__(self, *responses):
+        self.responses, self.limits = list(responses), []
+
+    def generate_content(self, *, model, contents, config):
+        self.limits.append(config.max_output_tokens)
+        return self.responses.pop(0)
+
+
+def sequence_llm(*responses, max_output_tokens=4096):
+    fake = FakeGenaiClient(None)
+    fake.models = SequenceModels(*responses)
+    return GeminiClient(api_key="", model="gemini-test", client=fake,
+                        max_output_tokens=max_output_tokens), fake.models
+
+
+def test_cut_off_reply_is_retried_once_with_double_the_limit():
+    client, models = sequence_llm(make_response(text="Half a sched", finish="MAX_TOKENS"),
+                                  make_response(text="The whole schedule."))
+    result = client.generate(SYSTEM, ONE_TURN)
+    assert models.limits == [4096, 8192]
+    assert (result.text, result.truncated, result.retried) == ("The whole schedule.", False, True)
+
+
+def test_still_cut_off_after_the_retry_is_returned_marked_truncated():
+    client, models = sequence_llm(make_response(text="Half", finish="MAX_TOKENS"),
+                                  make_response(text="Still half", finish="MAX_TOKENS"))
+    result = client.generate(SYSTEM, ONE_TURN)
+    assert len(models.limits) == 2  # only one retry
+    assert (result.text, result.truncated, result.retried) == ("Still half", True, True)
+
+
+def test_complete_reply_is_not_retried():
+    client, models = sequence_llm(make_response())
+    result = client.generate(SYSTEM, ONE_TURN)
+    assert models.limits == [4096] and result.retried is False
+
+
+def test_retry_never_exceeds_the_ceiling():
+    client, models = sequence_llm(make_response(text="Half", finish="MAX_TOKENS"), make_response(),
+                                  max_output_tokens=40000)
+    client.generate(SYSTEM, ONE_TURN)
+    assert models.limits == [40000, llm.MAX_OUTPUT_TOKENS_CEILING]
+
+
+def test_no_retry_when_already_at_the_ceiling():
+    client, models = sequence_llm(make_response(text="Half", finish="MAX_TOKENS"),
+                                  max_output_tokens=llm.MAX_OUTPUT_TOKENS_CEILING)
+    assert client.generate(SYSTEM, ONE_TURN).truncated is True
+    assert len(models.limits) == 1
+
+
+def test_default_limit_leaves_room_for_thinking(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-test")
+    monkeypatch.delenv("LLM_MAX_OUTPUT_TOKENS", raising=False)
+    assert client_from_env().max_output_tokens == 8192
