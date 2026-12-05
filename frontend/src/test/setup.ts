@@ -7,4 +7,5 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   localStorage.clear()
+  window.location.hash = ''
 })

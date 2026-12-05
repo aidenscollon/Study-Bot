@@ -10,7 +10,7 @@ export function StatusBadge({ status }: { status: BackendStatus }) {
   return (
     <span className={`status status-${status}`} role="status">
       <span className="status-dot" aria-hidden="true" />
-      {LABELS[status]}
+      <span className="status-label">{LABELS[status]}</span>
     </span>
   )
 }
