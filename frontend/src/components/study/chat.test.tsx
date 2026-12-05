@@ -255,3 +255,78 @@ Tiredness after class.`
     expect(screen.queryByRole('region', { name: /Weekly schedule/ })).not.toBeInTheDocument()
   })
 })
+
+describe('course answers: citations, sources, grounding', () => {
+  const sources = [
+    { n: 1, document_id: 3, filename: 'lora_notes.md', page: 1, course_code: 'CIS 4626', snippet: 'LoRA freezes W0…', relevance: 0.82 },
+    { n: 2, document_id: 3, filename: 'lora_notes.md', page: 1, course_code: 'CIS 4626', snippet: 'Only A and B…', relevance: 0.74 },
+  ]
+  const grounding = (status: 'grounded' | 'weak_retrieval' | 'uncited' | 'invalid_citations', note: string, cited: number[] = []) =>
+    ({ status, note, cited, invalid_citations: [], top_relevance: 0.82, threshold: 0.64 })
+
+  async function ask(reply: string, over: Partial<Message>) {
+    const user = userEvent.setup()
+    mockApi({ ...base(), 'POST /conversations/5/messages': { status: 201, body: turn('explain lora', reply, over) } })
+    const result = renderApp()
+    await user.type(await screen.findByLabelText('Your message'), 'explain lora{Enter}')
+    return { user, ...result }
+  }
+
+  it('turns [Source N] into markers that jump to the excerpt', async () => {
+    const { user, container } = await ask('LoRA freezes the weights [Source 1] and trains A and B [Source 1, Source 2].',
+      { sources, grounding: grounding('grounded', 'Based on your course materials.', [1, 2]) })
+    const markers = await screen.findAllByRole('button', { name: /^Source \d$/ })
+    expect(markers.map((m) => m.textContent)).toEqual(['1', '1', '2'])
+    expect(screen.queryByText(/\[Source/)).not.toBeInTheDocument()
+
+    await user.click(markers[2])
+    expect(container.querySelector('[data-source="2"]')).toHaveClass('source-flash')
+    expect(container.querySelector('[data-source="1"]')).not.toHaveClass('source-flash')
+  })
+
+  it('lists the sources with file, page, course and relevance', async () => {
+    await ask('Answer [Source 1].', { sources, grounding: grounding('grounded', 'Based on your course materials.', [1]) })
+    const list = within(await screen.findByRole('group', { name: 'Sources' }))
+    expect(list.getByText('Based on your course materials')).toBeInTheDocument()
+    expect(list.getAllByText('lora_notes.md')).toHaveLength(2)
+    expect(list.getByText('relevance 0.82')).toBeInTheDocument()
+    expect(list.getByText('not cited')).toBeInTheDocument() // source 2 was given but not cited
+  })
+
+  it('marks a citation to a source that does not exist', async () => {
+    await ask('As shown [Source 7].', { sources,
+      grounding: { ...grounding('invalid_citations', 'This answer cites a source that does not exist.', [7]), invalid_citations: [7] } })
+    expect(await screen.findByRole('button', { name: 'Source 7 (no such source)' })).toHaveClass('cite-invalid')
+    expect(screen.getByRole('note')).toHaveTextContent('cites a source that does not exist')
+  })
+
+  it('shows a weak-retrieval warning above the answer', async () => {
+    await ask('Your notes do not cover this.', { sources,
+      grounding: grounding('weak_retrieval', 'Your uploaded materials may not cover this question well.') })
+    const note = await screen.findByRole('note')
+    expect(note).toHaveTextContent('may not cover this question well')
+    const answer = screen.getByText('Your notes do not cover this.')
+    expect(note.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows no warning on a well-grounded answer', async () => {
+    await ask('Answer [Source 1].', { sources, grounding: grounding('grounded', 'Based on your course materials.', [1]) })
+    await screen.findByRole('group', { name: 'Sources' })
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+  })
+})
+
+describe('sources when nothing is cited', () => {
+  it('collapses the list to one line', async () => {
+    const user = userEvent.setup()
+    const sources = [{ n: 1, document_id: 3, filename: 'lora_notes.md', page: 1, course_code: null, snippet: 'x', relevance: 0.4 }]
+    mockApi({ ...base(), 'POST /conversations/5/messages': { status: 201, body: turn('syllabus?', 'I do not have your syllabus.', {
+      sources, grounding: { status: 'uncited', note: 'This answer does not cite your course materials.', cited: [],
+        invalid_citations: [], top_relevance: 0.4, threshold: 0.64 } }) } })
+    renderApp()
+    await user.type(await screen.findByLabelText('Your message'), 'syllabus?{Enter}')
+    const sourcesBox = await screen.findByRole('group', { name: 'Sources' })
+    expect(sourcesBox).not.toHaveAttribute('open')
+    expect(sourcesBox).toHaveTextContent('1 excerpt was given to the assistant; none were cited')
+  })
+})

@@ -41,3 +41,37 @@ export function normalizeDisplayMath(markdown: string): string {
     })
     .join('\n')
 }
+
+/**
+ * "[Source 2]", "[Source 1, Source 2]", "[Sources 1 and 3]" -> one Markdown link per
+ * number, "[2](#cite-2)", which the Markdown renderer turns into clickable citation
+ * markers. Same pattern as the backend's citation parser (backend/grounding.py).
+ * Existing links and code blocks are left alone.
+ */
+export function linkCitations(markdown: string): string {
+  let inCode = false
+  return markdown
+    .split('\n')
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) inCode = !inCode
+      if (inCode) return line
+      return line.replace(/\[Sources?\s+([^\]]+)\](?!\()/gi, (whole, inside: string) => {
+        const numbers = inside.match(/\d+/g)
+        return numbers ? numbers.map((n) => `[${n}](#cite-${n})`).join('') : whole
+      })
+    })
+    .join('\n')
+}
+
+/** An excerpt's raw chunk text as plain prose: no Markdown headings, table rules or pipes. */
+export function snippetText(snippet: string): string {
+  return snippet
+    .replace(/(^|\s)#{1,6}\s+/g, '$1')
+    .replace(/\|?\s*:?-{3,}:?\s*/g, ' ')
+    .replace(/\s*\|\s*/g, ' · ')
+    .replace(/\s+/g, ' ')
+    .replace(/(\s·)+/g, ' ·')
+    .replace(/^\s*·\s*|\s*·\s*$/g, '')
+    .replace(/[\s·|:-]+…$/, '…') // an excerpt cut off inside a table rule: drop the debris
+    .trim()
+}

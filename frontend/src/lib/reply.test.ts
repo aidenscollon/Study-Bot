@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateTokens, normalizeDisplayMath, splitWhatChanged } from './reply'
+import { estimateTokens, linkCitations, normalizeDisplayMath, snippetText, splitWhatChanged } from './reply'
 
 describe('estimateTokens', () => {
   it('is about one token per four characters, and zero for blank text', () => {
@@ -30,5 +30,30 @@ describe('normalizeDisplayMath', () => {
   it('leaves inline math, multi-line blocks and code blocks alone', () => {
     const text = 'Cost is $O(n^2)$.\n$$\nx\n$$\n```\n$$not math$$\n```'
     expect(normalizeDisplayMath(text)).toBe(text)
+  })
+})
+
+describe('linkCitations', () => {
+  it('turns each cited number into a citation link', () => {
+    expect(linkCitations('Frozen [Source 1].')).toBe('Frozen [1](#cite-1).')
+    expect(linkCitations('See [Source 2, Source 3] and [Sources 1 and 4].')).toBe(
+      'See [2](#cite-2)[3](#cite-3) and [1](#cite-1)[4](#cite-4).',
+    )
+  })
+
+  it('leaves real links and code blocks alone', () => {
+    const text = '[Source 1](https://example.com)\n```\n[Source 2]\n```'
+    expect(linkCitations(text)).toBe(text)
+  })
+})
+
+describe('snippetText', () => {
+  it('removes Markdown headings and table syntax', () => {
+    expect(snippetText('# Understanding Low Rank ## Core idea: rank In linear algebra')).toBe(
+      'Understanding Low Rank Core idea: rank In linear algebra')
+    expect(snippetText('matrices: | Matrix | Dimensions (r = 8) | Parameters | | --- | --- | --- |')).toBe(
+      'matrices: · Matrix · Dimensions (r = 8) · Parameters')
+    // the backend cuts excerpts at 200 characters, sometimes inside a table rule
+    expect(snippetText('Matrix | Parameters | | --- | --…')).toBe('Matrix · Parameters…')
   })
 })

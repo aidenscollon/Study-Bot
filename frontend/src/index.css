@@ -1685,3 +1685,221 @@ a {
   text-align: right;
   padding-right: var(--space-4);
 }
+
+/* ---- citations, sources, grounding ---------------------------------------------------------------- */
+
+:root {
+  --warning-soft: #fbf1dc;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --warning-soft: #33291a;
+  }
+}
+
+/* [Source N] markers: small bracketed numbers, like footnote references. */
+.cite {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 3px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.4;
+  vertical-align: 0.15em;
+  cursor: pointer;
+}
+
+.cite:hover {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.cite-invalid {
+  border-color: var(--danger);
+  border-style: dashed;
+  color: var(--danger);
+  cursor: help;
+}
+
+.cite-invalid:hover {
+  background: var(--surface);
+  color: var(--danger);
+}
+
+.grounding-note {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  font-size: 0.9rem;
+}
+
+.grounding-warning {
+  border-left: 3px solid var(--warning);
+  background: var(--warning-soft);
+}
+
+.grounding-danger {
+  border-left: 3px solid var(--danger);
+  background: var(--danger-soft);
+}
+
+.sources {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+.sources-head {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.78rem;
+}
+
+.sources-head::-webkit-details-marker {
+  display: none;
+}
+
+/* A small square that turns, instead of the browser's triangle. */
+.sources-head::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid var(--text-muted);
+  border-bottom: 1.5px solid var(--text-muted);
+  transform: rotate(-45deg);
+  align-self: center;
+}
+
+.sources[open] > .sources-head::before {
+  transform: rotate(45deg);
+}
+
+.sources-title {
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.sources-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.source {
+  display: grid;
+  grid-template-columns: 1.75rem 1fr;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border-bottom: 1px solid var(--rule);
+  border-left: 3px solid transparent;
+  transition: background-color 0.4s, border-color 0.4s;
+}
+
+/* The excerpt a citation was clicked for. */
+.source-flash {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+}
+
+.source-n {
+  padding-left: var(--space-2);
+  color: var(--accent);
+}
+
+.source-uncited .source-n {
+  color: var(--text-muted);
+}
+
+.source-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.source-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.source-file {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.source-snippet {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .source {
+    transition: none;
+  }
+}
+
+/* ---- course materials (profile page) ----------------------------------------------------------- */
+
+.upload-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.upload-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.upload-button {
+  margin-top: calc(0.85rem * 1.55 + var(--space-1)); /* align with the inputs, below their labels */
+}
+
+.field input[type='file'] {
+  height: auto;
+  padding: 7px var(--space-2);
+  font-size: 0.85rem;
+}
+
+.field input[type='file']::file-selector-button {
+  margin-right: var(--space-3);
+  padding: 4px var(--space-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .upload-row {
+    grid-template-columns: 1fr;
+  }
+  .upload-button {
+    margin-top: 0;
+  }
+}
+
+.documents-table .doc-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}

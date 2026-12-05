@@ -1,19 +1,21 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Message } from '../../api/types'
 import { formatWhen } from '../../lib/format'
 import { splitWhatChanged } from '../../lib/reply'
 import { parseScheduleReply } from '../../lib/schedule'
+import type { Citations } from './Markdown'
 import { ScheduleView, type ScheduleContext } from './ScheduleView'
+import { GroundingNote, SourcesList } from './Sources'
 
 // The Markdown + KaTeX code is large, so it is loaded the first time a reply is shown,
 // not with the rest of the app: the login and profile pages stay light.
 const Markdown = lazy(() => import('./Markdown').then((m) => ({ default: m.Markdown })))
 
 /** While the renderer loads (a moment, once), show the text as-is. */
-function Rendered({ children }: { children: string }) {
+function Rendered({ children, citations }: { children: string; citations?: Citations }) {
   return (
     <Suspense fallback={<div className="md md-loading">{children}</div>}>
-      <Markdown>{children}</Markdown>
+      <Markdown citations={citations}>{children}</Markdown>
     </Suspense>
   )
 }
@@ -105,8 +107,31 @@ function MessageMeta({ author, at, children }: { author: string; at?: string; ch
 function AssistantBody({ message, scheduleContext }: { message: Message; scheduleContext: ScheduleContext }) {
   const { changes, body } = splitWhatChanged(message.content)
   const schedule = message.is_schedule ? parseScheduleReply(body) : null
+  const sourcesBox = useRef<HTMLDivElement>(null)
+  const [highlighted, setHighlighted] = useState<number | null>(null)
+
+  // Clicking [Source N] scrolls to that excerpt and highlights it briefly.
+  const citations = useMemo<Citations>(
+    () => ({
+      valid: message.sources.map((s) => s.n),
+      onCite: (n) => {
+        sourcesBox.current
+          ?.querySelector(`[data-source="${n}"]`)
+          ?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+        setHighlighted(n)
+      },
+    }),
+    [message.sources],
+  )
+  useEffect(() => {
+    if (highlighted === null) return
+    const t = setTimeout(() => setHighlighted(null), 1800)
+    return () => clearTimeout(t)
+  }, [highlighted])
+
   return (
     <div className="message-body message-body-md">
+      {message.grounding && <GroundingNote grounding={message.grounding} />}
       {changes && (
         <div className="what-changed">
           <span className="what-changed-label">What changed</span>
@@ -121,10 +146,15 @@ function AssistantBody({ message, scheduleContext }: { message: Message; schedul
             version={message.schedule_version}
             context={scheduleContext}
           />
-          <Rendered>{schedule.text}</Rendered>
+          <Rendered citations={citations}>{schedule.text}</Rendered>
         </>
       ) : (
-        <Rendered>{body}</Rendered>
+        <Rendered citations={citations}>{body}</Rendered>
+      )}
+      {message.sources.length > 0 && (
+        <div ref={sourcesBox}>
+          <SourcesList sources={message.sources} grounding={message.grounding} highlighted={highlighted} />
+        </div>
       )}
     </div>
   )
