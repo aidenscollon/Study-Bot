@@ -1,51 +1,73 @@
-/* Study Bot styles. Colors and spacing are CSS variables so the whole app can be
-   re-themed here; dark mode follows the operating system setting. */
+/* Study Bot styles.
+
+   Direction: an editorial, document-like interface. Structure comes from alignment,
+   whitespace and thin 1px rules rather than floating cards, shadows or gradients.
+   Corners are nearly square; one muted ink-blue accent marks actions and focus.
+   Type is IBM Plex Sans, with Plex Mono (tabular figures) for times and numbers.
+
+   All colors and sizes are variables below; dark mode follows the OS setting. */
 
 :root {
-  --bg: #f7f7f8;
-  --surface: #ffffff;
-  --surface-2: #f0f1f3;
-  --border: #e2e4e8;
-  --text: #1d2026;
-  --text-muted: #626873;
-  --accent: #3b5bdb;
+  --bg: #f5f4ef;
+  --surface: #fbfaf7;
+  --surface-2: #eceae3;
+  --rule: #d9d6cc;
+  --rule-strong: #b9b5a8;
+  --text: #1b1c1e;
+  --text-muted: #5d5f63;
+  --accent: #1f3a8a;
+  --accent-hover: #172d6b;
   --accent-text: #ffffff;
-  --success: #2b8a3e;
-  --warning: #b7791f;
-  --danger: #c92a2a;
-  --danger-bg: #fff0f0;
+  --accent-soft: #e3e8f5;
+  --success: #2e7d32;
+  --warning: #9a6a00;
+  --danger: #b3261e;
+  --danger-soft: #f8e6e4;
+  --focus: #1f3a8a;
 
-  --radius: 10px;
+  --font-sans: 'IBM Plex Sans Variable', 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --radius: 2px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
   --sidebar-width: 280px;
   --header-height: 56px;
+  --control-height: 40px;
 
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
   font-size: 16px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'kern' 1;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #15171b;
-    --surface: #1d2025;
-    --surface-2: #262a31;
-    --border: #343941;
-    --text: #e8eaed;
-    --text-muted: #9aa1ab;
-    --accent: #748ffc;
-    --accent-text: #0f1115;
-    --success: #69db7c;
-    --warning: #ffd43b;
-    --danger: #ff8787;
-    --danger-bg: #3a1f22;
+    --bg: #131416;
+    --surface: #18191c;
+    --surface-2: #212327;
+    --rule: #2d2f34;
+    --rule-strong: #45484f;
+    --text: #e7e5df;
+    --text-muted: #9c9a93;
+    --accent: #9fb3f0;
+    --accent-hover: #b8c7f5;
+    --accent-text: #0f1218;
+    --accent-soft: #1f2638;
+    --success: #7cc47f;
+    --warning: #e0b44a;
+    --danger: #f2a097;
+    --danger-soft: #3a201e;
+    --focus: #9fb3f0;
   }
 }
 
@@ -64,19 +86,31 @@ h1,
 h2,
 h3 {
   margin: 0;
-  line-height: 1.25;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0;
 }
 
 code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9em;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
   background: var(--surface-2);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius);
 }
 
 .muted {
   color: var(--text-muted);
+}
+
+/* Visible keyboard focus everywhere, only for keyboard users. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* ---- layout ----------------------------------------------------------------- */
@@ -93,14 +127,29 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-6);
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--rule);
 }
 
 .brand {
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   font-weight: 650;
+  letter-spacing: 0;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.header-user {
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .app-body {
@@ -112,52 +161,57 @@ code {
 
 .sidebar {
   background: var(--surface);
-  border-right: 1px solid var(--border);
-  padding: var(--space-4);
+  border-right: 1px solid var(--rule);
+  padding: var(--space-6) var(--space-5);
   overflow-y: auto;
 }
 
 .main {
   min-width: 0;
-  padding: var(--space-6);
+  padding: var(--space-8) var(--space-8);
   overflow-y: auto;
+}
+
+.loading {
+  padding: var(--space-8);
 }
 
 /* Phones: sidebar above the main area instead of beside it. */
 @media (max-width: 720px) {
+  .app-header {
+    padding: 0 var(--space-4);
+  }
+  .header-user .muted {
+    display: none;
+  }
   .app-body {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr; /* sidebar only as tall as its content */
   }
   .sidebar {
     border-right: none;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--rule);
   }
   .main {
-    padding: var(--space-4);
+    padding: var(--space-6) var(--space-4);
   }
 }
 
-/* ---- components ------------------------------------------------------------- */
-
-.welcome {
-  max-width: 640px;
-  display: grid;
-  gap: var(--space-3);
-}
+/* ---- status + banners --------------------------------------------------------- */
 
 .status {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
+/* A small square marker, not a glowing dot. */
 .status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  width: 7px;
+  height: 7px;
   background: var(--text-muted);
 }
 
@@ -169,15 +223,329 @@ code {
   background: var(--danger);
 }
 
-.notice {
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
+.banner {
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.9rem;
 }
 
-.notice-error {
+.banner-error {
+  background: var(--danger-soft);
+  border-bottom-color: var(--danger);
+}
+
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  font-size: 0.9rem;
+}
+
+/* ---- buttons ------------------------------------------------------------------ */
+
+.button {
+  height: var(--control-height);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--text-muted);
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.button-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.button-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* Text-style button for low-emphasis actions like "Log out". */
+.button-quiet {
+  height: auto;
+  padding: var(--space-1) 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--rule-strong);
+}
+
+.button-quiet:hover:not(:disabled) {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
+/* ---- forms --------------------------------------------------------------------- */
+
+.form {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.form-section {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.form-section legend {
+  padding: 0 0 var(--space-2);
+  margin-bottom: var(--space-1);
+  width: 100%;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+
+@media (max-width: 520px) {
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+}
+
+.field label {
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.field input,
+.field select {
+  height: var(--control-height);
+  width: 100%;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+/* Selects drawn to match the inputs (the browser's own styling differs per OS):
+   a square box with a small chevron made of two gradients. */
+.field select {
+  appearance: none;
+  padding-right: var(--space-8);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
+    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+  background-position:
+    right 17px center,
+    right 12px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+/* While the "Select…" placeholder is showing, grey it out like a placeholder. */
+.field select:invalid {
+  color: var(--text-muted);
+}
+
+.field select option {
+  color: var(--text);
+}
+
+.field input[type='number'] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.field input:hover,
+.field select:hover {
+  border-color: var(--text-muted);
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+  border-color: var(--focus);
+}
+
+.field-invalid input,
+.field-invalid select {
   border-color: var(--danger);
-  background: var(--danger-bg);
+}
+
+.field-hint,
+.field-error {
+  font-size: 0.8rem;
+}
+
+.field-hint {
+  color: var(--text-muted);
+}
+
+.field-error,
+.form-error {
+  color: var(--danger);
+}
+
+.form-error {
+  font-size: 0.9rem;
+}
+
+/* ---- tabs (underlined text, not pills) ------------------------------------------ */
+
+.tabs {
+  display: flex;
+  gap: var(--space-6);
+  border-bottom: 1px solid var(--rule);
+}
+
+.tab {
+  padding: var(--space-3) 0;
+  margin-bottom: -1px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+/* ---- auth screen --------------------------------------------------------------- */
+
+.auth {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 480px);
+  gap: var(--space-12);
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: var(--space-12) var(--space-8);
+  align-items: start;
+}
+
+.auth-intro {
+  padding-top: var(--space-12);
+  display: grid;
+  gap: var(--space-8);
+}
+
+.auth-intro h2 {
+  font-size: 2rem;
+  font-weight: 600;
+  max-width: 14em;
+}
+
+/* Numbered points in mono figures, separated by rules. */
+.auth-points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: point;
+  border-top: 1px solid var(--rule);
+}
+
+.auth-points li {
+  counter-increment: point;
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  column-gap: var(--space-2);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--rule);
+  color: var(--text-muted);
+  font-size: 0.95rem;
+}
+
+.auth-points li::before {
+  content: counter(point, decimal-leading-zero);
+  grid-row: span 2;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--accent);
+  padding-top: 2px;
+}
+
+.auth-point-title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.auth-panel {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-8) var(--space-8);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--accent);
+}
+
+@media (max-width: 860px) {
+  .auth {
+    grid-template-columns: 1fr;
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-4);
+  }
+  .auth-intro {
+    padding-top: 0;
+    order: 2; /* on small screens the form comes first; the intro follows */
+  }
+  .auth-intro h2 {
+    font-size: 1.5rem;
+  }
+  .auth-panel {
+    padding: var(--space-4) var(--space-4) var(--space-6);
+  }
+}
+
+/* ---- main area --------------------------------------------------------------- */
+
+.welcome {
+  max-width: 640px;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.welcome h2 {
+  font-size: 1.5rem;
 }

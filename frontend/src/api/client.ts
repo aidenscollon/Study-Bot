@@ -10,12 +10,29 @@ const TOKEN_KEY = 'studybot.token';
 /** An error response from the backend, with its HTTP status and readable message. */
 export class ApiError extends Error {
   readonly status: number;
+  /** For invalid input (422): message per field name, e.g. { password: "..." }. */
+  readonly fields: Record<string, string>;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, fields: Record<string, string> = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.fields = fields;
   }
+}
+
+// ---- session expiry ------------------------------------------------------------
+// When a logged-in request comes back 401 (token expired or revoked), the token is
+// dropped and this handler runs, so the app can return to the login screen.
+
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Register what to do when the session expires. Returns a function that unregisters it. */
+export function onUnauthorized(handler: () => void): () => void {
+  unauthorizedHandler = handler;
+  return () => {
+    if (unauthorizedHandler === handler) unauthorizedHandler = null;
+  };
 }
 
 // ---- token storage ---------------------------------------------------------
@@ -46,6 +63,23 @@ interface ValidationIssue {
   msg?: string;
 }
 
+function cleanMessage(msg: string | undefined): string {
+  return (msg ?? 'invalid value').replace(/^Value error, /, '');
+}
+
+/** { field: message } from a FastAPI 422 body; the first message wins per field. */
+export function fieldErrors(body: unknown): Record<string, string> {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  const fields: Record<string, string> = {};
+  if (!Array.isArray(detail)) return fields;
+  for (const issue of detail as ValidationIssue[]) {
+    const path = issue.loc?.filter((part) => part !== 'body') ?? [];
+    const field = path.length ? String(path[path.length - 1]) : '';
+    if (field && !(field in fields)) fields[field] = cleanMessage(issue.msg);
+  }
+  return fields;
+}
+
 /**
  * Turn FastAPI's error body into one readable sentence. FastAPI sends either
  * {"detail": "text"} or, for invalid input (422), {"detail": [{loc, msg}, ...]}.
@@ -57,7 +91,7 @@ export function errorMessage(status: number, body: unknown): string {
     return (detail as ValidationIssue[])
       .map((issue) => {
         const field = issue.loc?.filter((part) => part !== 'body').join('.');
-        const msg = (issue.msg ?? 'invalid value').replace(/^Value error, /, '');
+        const msg = cleanMessage(issue.msg);
         return field ? `${field}: ${msg}` : msg;
       })
       .join('; ');
@@ -127,6 +161,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     data = null; // not JSON, e.g. an HTML error page from a proxy
   }
 
-  if (!response.ok) throw new ApiError(response.status, errorMessage(response.status, data));
+  if (response.status === 401 && token) {
+    // A token was sent and rejected: the session is over.
+    setToken(null);
+    unauthorizedHandler?.();
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, errorMessage(response.status, data), fieldErrors(data));
+  }
   return data as T;
 }
