@@ -5,6 +5,7 @@ import { listMeetings } from '../../api/profile'
 import { useAuth } from '../../auth/useAuth'
 import type { Conversation, ConversationDetail } from '../../api/types'
 import { formatFull, UNTITLED } from '../../lib/format'
+import { LoadError } from '../LoadError'
 import { Composer } from './Composer'
 import { MessageThread, type PendingTurn } from './MessageThread'
 import type { ScheduleContext } from './ScheduleView'
@@ -31,6 +32,7 @@ export function ConversationView({ conversationId, onChanged, onDeleted }: Props
   const { state: auth } = useAuth()
   const profile = auth.status === 'authenticated' ? auth.profile : null
   const [meetings, setMeetings] = useState<ScheduleContext['meetings']>([])
+  const [attempt, setAttempt] = useState(0)
 
   // The student's classes, drawn faintly behind schedules for context. Optional: if
   // they can't be loaded, schedules are simply drawn without them.
@@ -106,7 +108,7 @@ export function ConversationView({ conversationId, onChanged, onDeleted }: Props
     return () => {
       cancelled = true
     }
-  }, [conversationId])
+  }, [conversationId, attempt])
 
   if (load.status === 'loading') return <p className="muted">Loading conversation…</p>
   if (load.status === 'missing') {
@@ -120,9 +122,16 @@ export function ConversationView({ conversationId, onChanged, onDeleted }: Props
   }
   if (load.status === 'error') {
     return (
-      <p className="form-error" role="alert">
-        Could not load this conversation: {load.message}
-      </p>
+      <section className="empty-state">
+        <LoadError
+          what="this conversation"
+          message={load.message}
+          onRetry={() => {
+            setLoad({ status: 'loading' })
+            setAttempt((n) => n + 1)
+          }}
+        />
+      </section>
     )
   }
 

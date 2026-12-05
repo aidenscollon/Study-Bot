@@ -93,3 +93,21 @@ describe('course materials', () => {
     expect(calls.some((c) => c.key === 'DELETE /documents/3')).toBe(true)
   })
 })
+
+describe('course materials: load errors', () => {
+  it('offers to try again when the list cannot be loaded', async () => {
+    const user = userEvent.setup()
+    let fail = true
+    mockApi({
+      ...base,
+      'GET /profiles/1/documents': () =>
+        fail ? { status: 503, body: { detail: 'Try again shortly.' } } : { status: 200, body: [DOC] },
+    })
+    renderApp()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not load your materials. Try again shortly.')
+    fail = false
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('cell', { name: 'lora_notes.md' })).toBeInTheDocument()
+  })
+})

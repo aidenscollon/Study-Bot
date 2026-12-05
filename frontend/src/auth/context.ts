@@ -4,6 +4,7 @@ import type { Profile, ProfileCreate } from '../api/types'
 export type AuthState =
   | { status: 'loading' }                              // checking a saved token
   | { status: 'anonymous'; notice: string | null }     // show the login screen
+  | { status: 'unreachable'; message: string }         // saved token, but the check failed (not a 401)
   | { status: 'authenticated'; profile: Profile }
 
 export interface AuthContextValue {
@@ -14,6 +15,8 @@ export interface AuthContextValue {
   logout: () => Promise<void>
   /** Replace the stored profile after it is edited (step 3). */
   setProfile: (profile: Profile) => void
+  /** Check the saved token again (after 'unreachable'). */
+  retry: () => void
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

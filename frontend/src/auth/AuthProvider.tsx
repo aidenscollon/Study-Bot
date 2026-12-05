@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from '../api/auth'
 import { getToken, onUnauthorized } from '../api/client'
+import { RETRY_MS } from '../hooks/useBackendStatus'
 import type { Profile, ProfileCreate } from '../api/types'
 import { AuthContext, type AuthState } from './context'
 
@@ -27,15 +28,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api
       .fetchMe()
       .then((profile) => !cancelled && setState({ status: 'authenticated', profile }))
-      .catch(() => {
-        // 401 is handled by onUnauthorized above; anything else (e.g. backend down)
-        // falls back to the login screen without a misleading "expired" message.
-        if (!cancelled) setState((s) => (s.status === 'loading' ? { status: 'anonymous', notice: null } : s))
+      .catch((err: Error) => {
+        // 401 is handled by onUnauthorized above. Anything else (backend down, a server
+        // error) says nothing about the token, so keep it and try again rather than
+        // sending the student back to the login screen.
+        if (!cancelled) setState((s) => (s.status === 'loading' ? { status: 'unreachable', message: err.message } : s))
       })
     return () => {
       cancelled = true
     }
   }, [state.status])
+
+  // While unreachable, keep checking quietly, so the app resumes once the backend is back.
+  useEffect(() => {
+    if (state.status !== 'unreachable') return
+    const timer = setInterval(() => {
+      api
+        .fetchMe()
+        .then((profile) => setState((s) => (s.status === 'unreachable' ? { status: 'authenticated', profile } : s)))
+        .catch(() => undefined)
+    }, RETRY_MS)
+    return () => clearInterval(timer)
+  }, [state.status])
+
+  const retry = useCallback(() => {
+    setState((s) => (s.status === 'unreachable' ? { status: 'loading' } : s))
+  }, [])
 
   const login = useCallback(async (username: string, password: string) => {
     await api.login(username, password)
@@ -61,8 +79,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo(
-    () => ({ state, login, signUp, logout, setProfile }),
-    [state, login, signUp, logout, setProfile],
+    () => ({ state, login, signUp, logout, setProfile, retry }),
+    [state, login, signUp, logout, setProfile, retry],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

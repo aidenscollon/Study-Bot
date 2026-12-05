@@ -6,12 +6,14 @@ import { meetingChanges, meetingsFromValues, type MeetingValues } from '../../pr
 import { DAY_NAMES, sortMeetings } from '../../profile/time'
 import { MeetingForm } from './MeetingForm'
 import { WeekGrid } from './WeekGrid'
+import { LoadError } from '../LoadError'
 
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; meetings: CourseMeeting[] }
 
 /** The student's fixed weekly commitments: a timetable, a list, and add / edit / delete. */
 export function ClassesSection({ profile }: { profile: Profile }) {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
   const [adding, setAdding] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [confirmingId, setConfirmingId] = useState<number | null>(null)
@@ -25,7 +27,7 @@ export function ClassesSection({ profile }: { profile: Profile }) {
     return () => {
       cancelled = true
     }
-  }, [profile.profile_id])
+  }, [profile.profile_id, attempt])
 
   const meetings = load.status === 'ready' ? load.meetings : []
   const setMeetings = (next: CourseMeeting[]) => setLoad({ status: 'ready', meetings: sortMeetings(next) })
@@ -74,9 +76,14 @@ export function ClassesSection({ profile }: { profile: Profile }) {
 
       {load.status === 'loading' && <p className="muted">Loading classes…</p>}
       {load.status === 'error' && (
-        <p className="form-error" role="alert">
-          Could not load your classes: {load.message}
-        </p>
+        <LoadError
+          what="your classes"
+          message={load.message}
+          onRetry={() => {
+            setLoad({ status: 'loading' })
+            setAttempt((n) => n + 1)
+          }}
+        />
       )}
 
       {adding && (

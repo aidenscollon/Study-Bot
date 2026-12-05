@@ -163,3 +163,58 @@ describe('managing conversations', () => {
     expect(sidebar().queryByRole('link', { name: /Week 1 plan/ })).not.toBeInTheDocument()
   })
 })
+
+describe('blank conversations and load errors', () => {
+  it('opens an existing blank conversation instead of creating another', async () => {
+    const user = userEvent.setup()
+    window.location.hash = '#/'
+    const blank = conv(7, null, '2026-12-03T08:00:00Z') // untitled = no messages yet
+    const { calls } = mockApi({
+      ...base,
+      'GET /profiles/1/conversations': { status: 200, body: [NEWER, blank, OLDER] },
+      'GET /conversations/7': { status: 200, body: { ...blank, messages: [] } },
+    })
+    renderApp()
+    const aside = within(await screen.findByRole('complementary', { name: 'Conversations' }))
+    await screen.findByRole('navigation', { name: 'Your conversations' })
+    await user.click(aside.getByRole('button', { name: 'New conversation' }))
+    await waitFor(() => expect(window.location.hash).toBe('#/c/7'))
+    expect(await screen.findByLabelText('Your message')).toHaveFocus()
+    expect(calls.some((c) => c.key === 'POST /profiles/1/conversations')).toBe(false)
+  })
+
+  it('offers to try again when the list cannot be loaded', async () => {
+    const user = userEvent.setup()
+    window.location.hash = '#/'
+    let fail = true
+    mockApi({
+      ...base,
+      'GET /profiles/1/conversations': () =>
+        fail ? { status: 500, body: { detail: 'Database is locked.' } } : { status: 200, body: [NEWER] },
+    })
+    renderApp()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not load your conversations. Database is locked.')
+    fail = false
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('link', { name: /Week 1 plan/ })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('offers to try again when a conversation cannot be loaded', async () => {
+    const user = userEvent.setup()
+    window.location.hash = '#/c/5'
+    let fail = true
+    mockApi({
+      ...base,
+      // a 502 with no body: Vite's proxy when the backend is down
+      'GET /conversations/5': () => (fail ? { status: 502 } : { status: 200, body: DETAIL }),
+    })
+    renderApp()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not load this conversation. Cannot reach the server. Is the backend running?')
+    fail = false
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'Week 1 plan' })).toBeInTheDocument()
+  })
+})

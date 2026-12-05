@@ -2,6 +2,7 @@ import { useAuth } from './auth/useAuth'
 import { AuthScreen } from './components/auth/AuthScreen'
 import { ProfilePage } from './components/profile/ProfilePage'
 import { StudyPage } from './components/study/StudyPage'
+import { LoadError } from './components/LoadError'
 import { StatusBadge } from './components/StatusBadge'
 import { useBackendStatus } from './hooks/useBackendStatus'
 import { useHashRoute } from './hooks/useHashRoute'
@@ -14,7 +15,7 @@ import { yearLabel } from './profile/options'
  */
 export default function App() {
   const backend = useBackendStatus()
-  const { state, logout } = useAuth()
+  const { state, logout, retry } = useAuth()
   const route = useHashRoute()
 
   return (
@@ -58,6 +59,15 @@ export default function App() {
 
       {state.status === 'loading' && <p className="loading muted">Loading…</p>}
       {state.status === 'anonymous' && <AuthScreen />}
+      {state.status === 'unreachable' && (
+        <main className="main main-page">
+          <section className="empty-state">
+            <h2>Can’t open your account right now</h2>
+            <LoadError what="your profile" message={state.message} onRetry={retry} />
+            <p className="muted">You’re still logged in. This page checks again every few seconds.</p>
+          </section>
+        </main>
+      )}
       {state.status === 'authenticated' &&
         (route.view === 'profile' ? (
           <main className="main main-page">

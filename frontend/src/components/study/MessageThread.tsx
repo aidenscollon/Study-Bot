@@ -1,24 +1,22 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Message } from '../../api/types'
 import { formatWhen } from '../../lib/format'
 import { splitWhatChanged } from '../../lib/reply'
 import { parseScheduleReply } from '../../lib/schedule'
 import { Inspector } from './Inspector'
 import type { Citations } from './Markdown'
+import { useMarkdownModule } from './markdownLoader'
 import { ScheduleView, type ScheduleContext } from './ScheduleView'
 import { GroundingNote, SourcesList } from './Sources'
 
-// The Markdown + KaTeX code is large, so it is loaded the first time a reply is shown,
-// not with the rest of the app: the login and profile pages stay light.
-const Markdown = lazy(() => import('./Markdown').then((m) => ({ default: m.Markdown })))
-
-/** While the renderer loads (a moment, once), show the text as-is. */
+/**
+ * A reply's Markdown. The renderer loads on demand (see markdownLoader) so the login
+ * and profile pages stay light; until it has loaded, the text shows as-is.
+ */
 function Rendered({ children, citations }: { children: string; citations?: Citations }) {
-  return (
-    <Suspense fallback={<div className="md md-loading">{children}</div>}>
-      <Markdown citations={citations}>{children}</Markdown>
-    </Suspense>
-  )
+  const md = useMarkdownModule()
+  if (!md) return <div className="md md-loading">{children}</div>
+  return <md.Markdown citations={citations}>{children}</md.Markdown>
 }
 
 /** A message that has been typed and sent, but has no saved reply yet. */

@@ -5,12 +5,14 @@ import { listMeetings } from '../../api/profile'
 import type { CourseDocument, Profile } from '../../api/types'
 import { formatWhen } from '../../lib/format'
 import { Field } from '../Field'
+import { LoadError } from '../LoadError'
 
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; documents: CourseDocument[] }
 
 /** Lecture notes, slides and syllabi the tutor searches and cites (RAG). */
 export function MaterialsSection({ profile }: { profile: Profile }) {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
   const [courseCodes, setCourseCodes] = useState<string[]>([])
   const [confirmingId, setConfirmingId] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -27,7 +29,7 @@ export function MaterialsSection({ profile }: { profile: Profile }) {
     return () => {
       cancelled = true
     }
-  }, [profile.profile_id])
+  }, [profile.profile_id, attempt])
 
   const documents = load.status === 'ready' ? load.documents : []
 
@@ -64,9 +66,14 @@ export function MaterialsSection({ profile }: { profile: Profile }) {
 
       {load.status === 'loading' && <p className="muted">Loading materials…</p>}
       {load.status === 'error' && (
-        <p className="form-error" role="alert">
-          Could not load your materials: {load.message}
-        </p>
+        <LoadError
+          what="your materials"
+          message={load.message}
+          onRetry={() => {
+            setLoad({ status: 'loading' })
+            setAttempt((n) => n + 1)
+          }}
+        />
       )}
       {actionError && (
         <p className="form-error" role="alert">
@@ -87,8 +94,8 @@ export function MaterialsSection({ profile }: { profile: Profile }) {
               <tr>
                 <th scope="col">File</th>
                 <th scope="col">Course</th>
-                <th scope="col">Pages</th>
-                <th scope="col">Chunks</th>
+                <th scope="col" className="col-detail">Pages</th>
+                <th scope="col" className="col-detail">Chunks</th>
                 <th scope="col">Added</th>
                 <th scope="col">
                   <span className="visually-hidden">Actions</span>
@@ -100,8 +107,8 @@ export function MaterialsSection({ profile }: { profile: Profile }) {
                 <tr key={d.document_id}>
                   <td className="doc-name">{d.filename}</td>
                   <td>{d.course_code ?? <span className="muted">none</span>}</td>
-                  <td className="num">{d.pages}</td>
-                  <td className="num">{d.chunks}</td>
+                  <td className="num col-detail">{d.pages}</td>
+                  <td className="num col-detail">{d.chunks}</td>
                   <td className="num">{formatWhen(d.created_at)}</td>
                   <td className="row-actions">
                     {confirmingId === d.document_id ? (

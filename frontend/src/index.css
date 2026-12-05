@@ -2068,3 +2068,65 @@ a {
     gap: var(--space-1);
   }
 }
+
+/* ---- step 8: small screens, empty and error states ----------------------------------------- */
+
+.sidebar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.sidebar-all {
+  display: none;
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+
+/* Something failed to load: the reason, then a way to try again. */
+.load-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
+.load-error .form-error {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  /* Phones: while a conversation is open, the list folds away behind a link back to it,
+     so the conversation starts at the top of the screen. */
+  .sidebar-conversation-open {
+    padding-top: var(--space-3);
+    padding-bottom: var(--space-3);
+  }
+  .sidebar-conversation-open .sidebar-new {
+    width: auto;
+    flex: none;
+  }
+  .sidebar-conversation-open .sidebar-all {
+    display: block;
+    margin-left: auto;
+  }
+  .sidebar-conversation-open .sidebar-list {
+    display: none;
+  }
+}
+
+/* Narrow screens: the materials table keeps file, course, date and actions. */
+@media (max-width: 560px) {
+  .documents-table .col-detail {
+    display: none;
+  }
+  .table .row-actions {
+    white-space: normal;
+  }
+  .table .row-actions > .muted {
+    display: block;
+    margin-bottom: var(--space-1);
+  }
+  .table .row-actions > .muted + * {
+    margin-left: 0;
+  }
+}

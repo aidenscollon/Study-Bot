@@ -140,6 +140,21 @@ describe('logging in and out', () => {
     expect(getToken()).toBeNull()
   })
 
+  it('keeps the session when the backend is unreachable, and resumes on retry', async () => {
+    const user = userEvent.setup()
+    setToken('token-123')
+    let down = true
+    mockApi({ ...online, 'GET /auth/me': () => (down ? { status: 502 } : { status: 200, body: PROFILE }) })
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Can’t open your account right now' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot reach the server')
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument()
+    expect(getToken()).toBe('token-123')
+    down = false
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: /work on, aiden/ })).toBeInTheDocument()
+  })
+
   it('logs out: revokes the token and returns to the login screen', async () => {
     const user = userEvent.setup()
     setToken('token-123')
