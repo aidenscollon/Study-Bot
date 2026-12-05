@@ -6,7 +6,10 @@ import { mockApi, PROFILE, TOKEN } from '../test/mockApi'
 import { renderApp } from '../test/renderApp'
 import { SESSION_EXPIRED } from './AuthProvider'
 
-const online = { 'GET /openapi.json': { status: 200, body: {} } }
+const online = {
+  'GET /openapi.json': { status: 200, body: {} },
+  'GET /profiles/1/conversations': { status: 200, body: [] },
+}
 
 async function fillSignUp(user: ReturnType<typeof userEvent.setup>, overrides: Record<string, string> = {}) {
   const values: Record<string, string> = {
@@ -36,7 +39,7 @@ describe('signing up', () => {
     await fillSignUp(user)
     await user.click(screen.getByRole('button', { name: 'Create account' }))
 
-    expect(await screen.findByRole('heading', { name: 'Welcome, aiden' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /work on, aiden/ })).toBeInTheDocument()
     const sent = JSON.parse(String(calls.find((c) => c.key === 'POST /profiles')!.init.body))
     expect(sent).toEqual({
       username: 'aiden', password: 'correct-horse-42', major: 'Data Science',
@@ -125,7 +128,7 @@ describe('logging in and out', () => {
     mockApi({ ...online, 'GET /auth/me': { status: 200, body: PROFILE } })
     renderApp()
     expect(screen.getByText('Loading…')).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: 'Welcome, aiden' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /work on, aiden/ })).toBeInTheDocument()
   })
 
   it('returns to the login screen with a notice when the session has expired', async () => {

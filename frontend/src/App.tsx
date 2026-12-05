@@ -1,6 +1,7 @@
 import { useAuth } from './auth/useAuth'
 import { AuthScreen } from './components/auth/AuthScreen'
 import { ProfilePage } from './components/profile/ProfilePage'
+import { StudyPage } from './components/study/StudyPage'
 import { StatusBadge } from './components/StatusBadge'
 import { useBackendStatus } from './hooks/useBackendStatus'
 import { useHashRoute } from './hooks/useHashRoute'
@@ -8,13 +9,13 @@ import { yearLabel } from './profile/options'
 
 /**
  * The app shell. Logged out: the login / sign-up screen. Logged in: header with the
- * Study / Profile pages. Study gains conversations (step 4), chat (5) and course
- * materials (6).
+ * Study page (conversations; chat and course materials come in steps 5-6) and the
+ * Profile page.
  */
 export default function App() {
   const backend = useBackendStatus()
   const { state, logout } = useAuth()
-  const view = useHashRoute()
+  const route = useHashRoute()
 
   return (
     <div className="app">
@@ -23,10 +24,10 @@ export default function App() {
           <h1 className="brand">Study Bot</h1>
           {state.status === 'authenticated' && (
             <nav className="nav" aria-label="Pages">
-              <a href="#/" aria-current={view === 'study' ? 'page' : undefined}>
+              <a href="#/" aria-current={route.view === 'study' ? 'page' : undefined}>
                 Study
               </a>
-              <a href="#/profile" aria-current={view === 'profile' ? 'page' : undefined}>
+              <a href="#/profile" aria-current={route.view === 'profile' ? 'page' : undefined}>
                 Profile
               </a>
             </nav>
@@ -58,25 +59,12 @@ export default function App() {
       {state.status === 'loading' && <p className="loading muted">Loading…</p>}
       {state.status === 'anonymous' && <AuthScreen />}
       {state.status === 'authenticated' &&
-        (view === 'profile' ? (
+        (route.view === 'profile' ? (
           <main className="main main-page">
             <ProfilePage profile={state.profile} />
           </main>
         ) : (
-          <div className="app-body">
-            <aside className="sidebar" aria-label="Conversations">
-              <p className="muted">Your conversations will appear here.</p>
-            </aside>
-            <main className="main">
-              <section className="welcome">
-                <h2>Welcome, {state.profile.username}</h2>
-                <p className="muted">
-                  Set up your <a href="#/profile">profile and classes</a> first: every schedule is
-                  built around them. Conversations and chat come next.
-                </p>
-              </section>
-            </main>
-          </div>
+          <StudyPage profile={state.profile} conversationId={route.conversationId} />
         ))}
     </div>
   )
