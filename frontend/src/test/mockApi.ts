@@ -28,7 +28,8 @@ export const PROFILE = {
   major: 'Data Science',
   year: 4,
   study_hours_week: 15,
-  session_minutes: 90,
+  max_session_minutes: 90,
+  session_length: 'medium',
   preferred_time: 3,
 } as const
 

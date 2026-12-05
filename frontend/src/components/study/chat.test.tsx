@@ -245,6 +245,53 @@ Tiredness after class.`
     expect(screen.queryByText(/\| Day \|/)).not.toBeInTheDocument()
   })
 
+  it('draws a plan with no Focus column: sessions labelled "Study", no Focus column in the list', async () => {
+    const user = userEvent.setup()
+    const plan = `## Weekly Schedule
+
+| Day | Start | End   | Minutes |
+| --- | ----- | ----- | ------- |
+| Mon | 18:00 | 19:30 | 90      |
+| Wed | 19:00 | 19:45 | 45      |
+| Thu | 18:00 | 19:00 | 60      |
+
+Total: 3 h 15 min across 3 sessions.
+
+## Risk to Watch
+Tiredness after class.
+
+What do you want to work on this week?`
+    mockApi({ ...base(), 'POST /conversations/5/messages': { status: 201,
+      body: turn('Plan my week', plan, { is_schedule: true, schedule_version: 1 }) } })
+    const { container } = renderApp()
+    await user.type(await screen.findByLabelText('Your message'), 'Plan my week{Enter}')
+
+    const schedule = await screen.findByRole('region', { name: 'Weekly schedule, version 1' })
+    const blocks = container.querySelectorAll('.week-block-session')
+    expect(blocks).toHaveLength(3)
+    expect([...blocks].map((b) => b.querySelector('.week-block-code')?.textContent)).toEqual(['Study', 'Study', 'Study'])
+    expect(within(schedule).queryByRole('columnheader', { name: 'Focus' })).not.toBeInTheDocument()
+    expect(within(schedule).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual([
+      'Mon18:00–19:3090', 'Wed19:00–19:4545', 'Thu18:00–19:0060',
+    ])
+    expect(screen.getByText('What do you want to work on this week?')).toBeInTheDocument()
+  })
+
+  it('keeps the Focus column when some sessions are known and others "Open"', async () => {
+    const user = userEvent.setup()
+    const plan = '## Weekly Schedule\n\n| Day | Start | End | Minutes | Focus |\n| --- | --- | --- | --- | --- |\n' +
+      '| Mon | 18:00 | 19:30 | 90 | CIS 4626: midterm prep |\n| Wed | 19:00 | 19:45 | 45 | Open |\n'
+    mockApi({ ...base(), 'POST /conversations/5/messages': { status: 201,
+      body: turn('Plan my week', plan, { is_schedule: true, schedule_version: 1 }) } })
+    const { container } = renderApp()
+    await user.type(await screen.findByLabelText('Your message'), 'Plan my week{Enter}')
+
+    const schedule = await screen.findByRole('region', { name: 'Weekly schedule, version 1' })
+    expect(within(schedule).getByRole('columnheader', { name: 'Focus' })).toBeInTheDocument()
+    expect([...container.querySelectorAll('.week-block-session .week-block-code')].map((b) => b.textContent))
+      .toEqual(['CIS 4626', 'Study'])
+  })
+
   it('falls back to the reply as written when its table can’t be read', async () => {
     const user = userEvent.setup()
     mockApi({ ...base(), 'POST /conversations/5/messages': { status: 201,

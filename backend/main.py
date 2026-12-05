@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 import auth
 import conversations
 import documents
+import exams
 from auth import ensure_owner, get_current_profile, hash_password, require_own_profile
 from database import get_db
 from knowledge_base import KnowledgeBase, get_knowledge_base
@@ -43,6 +44,7 @@ api.add_middleware(
 api.include_router(auth.router)
 api.include_router(conversations.router)
 api.include_router(documents.router)
+api.include_router(exams.router)
 
 # GET, POST, PUT, DELETE
 # POST create new element

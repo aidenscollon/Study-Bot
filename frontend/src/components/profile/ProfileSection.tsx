@@ -3,7 +3,7 @@ import { ApiError } from '../../api/client'
 import { updateProfile } from '../../api/profile'
 import type { Profile } from '../../api/types'
 import { useAuth } from '../../auth/useAuth'
-import { LIMITS, TIME_OPTIONS, yearLabel } from '../../profile/options'
+import { LIMITS, TIME_OPTIONS, sessionLengthLabel, yearLabel } from '../../profile/options'
 import {
   changedFields,
   draftFromProfile,
@@ -37,7 +37,7 @@ export function ProfileSection({ profile }: { profile: Profile }) {
         )}
       </div>
       <p className="section-intro muted">
-        The assistant reads these on every message: schedules use your hours, session length and
+        The assistant reads these on every message: schedules use your hours, session lengths and
         preferred time; explanations are pitched to your major and year.
       </p>
       {saved && !editing && (
@@ -59,7 +59,8 @@ export function ProfileSection({ profile }: { profile: Profile }) {
           <div><dt>Major</dt><dd>{profile.major}</dd></div>
           <div><dt>Year</dt><dd>{yearLabel(profile.year)}</dd></div>
           <div><dt>Weekly study target</dt><dd className="num">{profile.study_hours_week} hours</dd></div>
-          <div><dt>Session length</dt><dd className="num">{profile.session_minutes} minutes</dd></div>
+          <div><dt>Session length</dt><dd>{sessionLengthLabel(profile.session_length, profile.max_session_minutes)}</dd></div>
+          <div><dt>Longest session</dt><dd className="num">{profile.max_session_minutes} minutes</dd></div>
           <div><dt>Preferred time</dt><dd>{timeLabel(profile)}</dd></div>
         </dl>
       )}

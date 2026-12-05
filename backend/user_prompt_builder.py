@@ -8,9 +8,14 @@ The user prompt is rebuilt for every turn and adds:
   - brief reply instructions (checklist trigger, format directive, injection guard)
 """
 import re
+from datetime import date
 from typing import Any, Literal
 
-from prompt_builder import NOT_SPECIFIED, PROMPTS_DIR, profile_values, render_template, plural 
+from prompt_builder import NOT_SPECIFIED, PROMPTS_DIR, profile_values, render_template, upcoming_exams
+
+# An exam this many days away or sooner changes the plan: the worked example then
+# shows exam prep (few_shot_example_exam.md) instead of plain time blocks.
+EXAM_SOON_DAYS = 14
 
 MAX_REQUEST_CHARS = 2000
 
@@ -75,18 +80,21 @@ def classify_request(text: str) -> RequestKind:
 def build_context_block(kind: RequestKind, values: dict[str, str]) -> str:
     """The profile fields relevant to this kind of request."""
     if kind == "schedule":
-        hours, minutes = values["study_hours_week"], values["session_minutes"]
-        target = "- Weekly target: " + (f"{hours} hours" if hours != NOT_SPECIFIED else NOT_SPECIFIED)
-        n = values["sessions_per_week"]
-        if n.isdigit() and int(n) > 0:
-            target += f" (about {plural(int(n), 'session')})"
-        session = "- Preferred session length: " + (
-            f"{minutes} minutes" if minutes != NOT_SPECIFIED else NOT_SPECIFIED)
+        hours, longest = values["study_hours_week"], values["max_session_minutes"]
+        target = "- Weekly target: " + (
+            f"{hours} hours ({values['sessions_note']})" if hours != NOT_SPECIFIED else NOT_SPECIFIED)
+        session = (f"- Session length: {values['session_length_label']}, most sessions "
+                   f"{values['session_range']}, varied; never longer than "
+                   + (f"{longest} minutes" if longest != NOT_SPECIFIED else "the maximum"))
+        exams = values["exams_block"]
+        exams_line = ("- Upcoming exams: none on file" if exams.startswith("- No upcoming")
+                      else "- Upcoming exams:\n" + "\n".join("  " + line for line in exams.splitlines()))
         lines = [
             target,
             session,
             f"- Preferred time of day: {values['preferred_time_label']} "
             f"({values['preferred_time_window']})",
+            exams_line,
         ]
     else:
         lines = [
@@ -102,7 +110,7 @@ def _read(filename: str) -> str:
 
 
 def build_user_prompt(request_text: str, profile: Any, schedule_versions: int = 0,
-                      kind: RequestKind | None = None) -> str:
+                      kind: RequestKind | None = None, today: date | None = None) -> str:
     """Compose this turn's user prompt.
 
     schedule_versions: how many schedules the assistant has already produced in this
@@ -110,6 +118,7 @@ def build_user_prompt(request_text: str, profile: Any, schedule_versions: int = 
     prompt (the earlier plan in the history acts as the example).
     kind: pass it when the caller has already routed the request (chat.py does, via
     routing.py); if omitted, it is classified here with the keyword heuristic.
+    today: for exam dates; defaults to the server's date (tests pass a fixed one).
     """
     if schedule_versions < 0:
         raise ValueError("schedule_versions cannot be negative")
@@ -118,13 +127,14 @@ def build_user_prompt(request_text: str, profile: Any, schedule_versions: int = 
     if kind is None: 
         kind = classify_request(request)
 
-    values = profile_values(profile, [])  # meetings live in the system prompt
+    today = today or date.today()
+    values = profile_values(profile, [], today)  # meetings live in the system prompt
     values.update(
         student_request=request,
         context_block=build_context_block(kind, values),
         current_version=str(schedule_versions),
         next_version=str(schedule_versions + 1),
-        format_example=_format_example() if kind == "schedule" else "",
+        format_example=_format_example(exam_soon(profile, today)) if kind == "schedule" else "",
     )
 
     template = "user_prompt_follow_up.md" if schedule_versions > 0 else "user_prompt_initial.md"
@@ -132,12 +142,24 @@ def build_user_prompt(request_text: str, profile: Any, schedule_versions: int = 
     # An empty section leaves a gap of blank lines; collapse it.
     return re.sub(r"\n{3,}", "\n\n", prompt)
 
-def _format_example() -> str:
+def exam_soon(profile: Any, today: date) -> bool:
+    """True if the student has an exam within EXAM_SOON_DAYS days (today included)."""
+    exams = upcoming_exams(getattr(profile, "exams", None) or [], today)
+    return any((e.exam_date - today).days <= EXAM_SOON_DAYS for e in exams)
+
+
+def _format_example(with_exam: bool = False) -> str:
     """The worked schedule example, wrapped in its section. Schedule requests only:
-    on a course question it wastes tokens and pulls the reply toward a schedule layout."""
+    on a course question it wastes tokens and pulls the reply toward a schedule layout.
+
+    Two examples, picked to match the student's situation, because the model copies the
+    example closely: with no exam coming up, one with no Focus column and a closing
+    question (it doesn't know what to study); with an exam soon, one that gives the
+    exam's course the prep sessions and leaves the rest "Open"."""
+    example = "few_shot_example_exam.md" if with_exam else "few_shot_example.md"
     section = render_template(
         _read("format_example_section.md"),
-        {"few_shot_example": _read("few_shot_example.md").strip()},
+        {"few_shot_example": _read(example).strip()},
     )
     return section.strip()
 
@@ -162,10 +184,10 @@ def build_materials_section(retrieved_context: str | None, reason: str = NO_UPLO
 
 
 def build_question_prompt(request_text: str, profile: Any, route: str,
-                          materials_section: str = "") -> str:
+                          materials_section: str = "", today: date | None = None) -> str:
     """This turn's user prompt for the course_question (tutor + RAG) and study_advice routes."""
     request = sanitize_request(request_text)
-    values = profile_values(profile, [])
+    values = profile_values(profile, [], today)
     values.update(
         student_request=request,
         context_block=build_context_block("general", values),

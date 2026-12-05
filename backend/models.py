@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import declarative_base, relationship
 
 def _utcnow() -> datetime: 
@@ -17,7 +17,8 @@ class ProfileModel(Base):
     major = Column(String, nullable=False)
     year = Column(Integer, nullable=False)
     study_hours_week = Column(Integer, nullable=False)
-    session_minutes = Column(Integer, nullable=False)
+    max_session_minutes = Column(Integer, nullable=False)  # the longest single session
+    session_length = Column(String, nullable=False, default="medium")  # "short" | "medium" | "long"
     preferred_time = Column(Integer, nullable=False)
     # bcrypt hash. Default "!" is never a valid hash, so a profile created without a
     # password (e.g. by a script via database.insert_profile) simply cannot log in.
@@ -45,6 +46,12 @@ class ProfileModel(Base):
         back_populates="profile",
         cascade="all, delete-orphan"
     )
+    exams = relationship(
+        "ExamModel",
+        back_populates="profile",
+        cascade="all, delete-orphan",
+        order_by="ExamModel.exam_date",
+    )
 
 class CourseMeetingModel(Base):
     __tablename__ = 'course_meetings'
@@ -64,6 +71,21 @@ class CourseMeetingModel(Base):
         back_populates="meetings"
     )
     
+class ExamModel(Base):
+    """An upcoming exam (or other dated assessment). Schedules weight study time toward it."""
+    __tablename__ = "exams"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    exam_id = Column(Integer, primary_key=True, autoincrement=True)
+    profile_id = Column(Integer, ForeignKey("profiles.profile_id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    course_code = Column(String, nullable=False)
+    title = Column(String, nullable=True)  # e.g. "Midterm 2"; optional
+    exam_date = Column(Date, nullable=False)
+
+    profile = relationship("ProfileModel", back_populates="exams")
+
+
 class ConversationModel(Base):
     """One chat thread. A student can have many (e.g. one per week or per topic)."""
     __tablename__ = "conversations"

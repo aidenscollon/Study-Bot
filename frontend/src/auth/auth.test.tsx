@@ -14,7 +14,7 @@ const online = {
 async function fillSignUp(user: ReturnType<typeof userEvent.setup>, overrides: Record<string, string> = {}) {
   const values: Record<string, string> = {
     Username: 'aiden', Password: 'correct-horse-42', 'Confirm password': 'correct-horse-42',
-    Major: 'Data Science', 'Hours per week': '15', 'Session length (minutes)': '90', ...overrides,
+    Major: 'Data Science', 'Hours per week': '15', 'Max session length (minutes)': '90', ...overrides,
   }
   for (const [label, value] of Object.entries(values)) {
     const input = screen.getByLabelText(label)
@@ -43,7 +43,7 @@ describe('signing up', () => {
     const sent = JSON.parse(String(calls.find((c) => c.key === 'POST /profiles')!.init.body))
     expect(sent).toEqual({
       username: 'aiden', password: 'correct-horse-42', major: 'Data Science',
-      year: 4, study_hours_week: 15, session_minutes: 90, preferred_time: 3,
+      year: 4, study_hours_week: 15, max_session_minutes: 90, session_length: 'medium', preferred_time: 3,
     })
     expect(getToken()).toBe('token-123')
   })

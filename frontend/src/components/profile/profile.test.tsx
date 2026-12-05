@@ -1,8 +1,9 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { setToken } from '../../api/client'
-import type { CourseMeeting } from '../../api/types'
+import type { CourseMeeting, Exam } from '../../api/types'
+import { todayISO } from '../../profile/exams'
 import { mockApi, PROFILE } from '../../test/mockApi'
 import { renderApp } from '../../test/renderApp'
 
@@ -12,6 +13,7 @@ const TUE: CourseMeeting = { meeting_id: 7, profile_id: 1, course_code: 'CIS 462
 const base = {
   'GET /openapi.json': { status: 200, body: {} },
   'GET /auth/me': { status: 200, body: PROFILE },
+  'GET /profiles/1/exams': { status: 200, body: [] },
 }
 
 function body(calls: { key: string; init: RequestInit }[], key: string) {
@@ -44,6 +46,8 @@ describe('profile', () => {
     const details = await screen.findByText('Weekly study target')
     expect(details.closest('dl')).toHaveTextContent('Senior')
     expect(details.closest('dl')).toHaveTextContent('Evening, 17:00–21:00')
+    expect(details.closest('dl')).toHaveTextContent('Medium, mostly 45–90 minutes')
+    expect(details.closest('dl')).toHaveTextContent('Longest session90 minutes')
   })
 
   it('saves only the changed fields and updates the header', async () => {
@@ -198,5 +202,72 @@ describe('classes', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText(/No classes yet/)).toBeInTheDocument()
     expect(calls.some((c) => c.key === 'DELETE /meetings/7')).toBe(true)
+  })
+})
+
+describe('exams', () => {
+  const inDays = (n: number) => todayISO(new Date(Date.now() + n * 86_400_000))
+  const exam = (over: Partial<Exam>): Exam => ({
+    exam_id: 1, profile_id: 1, course_code: 'CIS 4626', title: 'Midterm 2', exam_date: inDays(5), ...over,
+  })
+  const withMeetings = { ...base, 'GET /profiles/1/meetings': { status: 200, body: [] } }
+
+  it('lists exams soonest first, with how far away each is, and marks past ones as unused', async () => {
+    mockApi({
+      ...withMeetings,
+      'GET /profiles/1/exams': { status: 200, body: [exam({ exam_id: 2, exam_date: inDays(-3), title: null }), exam({})] },
+    })
+    renderApp()
+    const table = await screen.findByRole('table', { name: 'Your exams' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows[0]).toHaveTextContent('Passed (not used)')
+    expect(rows[1]).toHaveTextContent('CIS 4626 Midterm 2')
+    expect(rows[1]).toHaveTextContent('in 5 days')
+  })
+
+  it('adds an exam and shows it in date order', async () => {
+    const user = userEvent.setup()
+    const later = exam({ exam_id: 3, course_code: 'MATH 3080', title: 'Final', exam_date: inDays(20) })
+    const { calls } = mockApi({
+      ...withMeetings,
+      'GET /profiles/1/exams': { status: 200, body: [later] },
+      'POST /profiles/1/exams': (init) => ({ status: 201, body: { ...JSON.parse(String(init.body)), exam_id: 4, profile_id: 1 } }),
+    })
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: 'Add exam' }))
+    await user.type(screen.getByLabelText('Course code'), ' CIS 4626 ')
+    await user.type(screen.getByLabelText('What it is (optional)'), 'Midterm 2')
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: inDays(4) } })
+    await user.click(screen.getByRole('button', { name: 'Add exam' })) // the form's submit; the header button hides while adding
+
+    expect(body(calls, 'POST /profiles/1/exams')).toEqual({ course_code: 'CIS 4626', title: 'Midterm 2', exam_date: inDays(4) })
+    const rows = within(await screen.findByRole('table', { name: 'Your exams' })).getAllByRole('row').slice(1)
+    expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining('CIS 4626'), expect.stringContaining('MATH 3080')])
+  })
+
+  it('refuses a date that has passed without sending anything', async () => {
+    const user = userEvent.setup()
+    const { calls } = mockApi(withMeetings)
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: 'Add exam' }))
+    await user.type(screen.getByLabelText('Course code'), 'CIS 4626')
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: inDays(-1) } })
+    await user.click(screen.getByRole('button', { name: 'Add exam' }))
+    expect(screen.getByText('That date has passed. Choose today or later.')).toBeInTheDocument()
+    expect(calls.some((c) => c.key === 'POST /profiles/1/exams')).toBe(false)
+  })
+
+  it('deletes an exam after confirming', async () => {
+    const user = userEvent.setup()
+    const { calls } = mockApi({
+      ...withMeetings,
+      'GET /profiles/1/exams': { status: 200, body: [exam({ exam_id: 9 })] },
+      'DELETE /exams/9': { status: 204 },
+    })
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /^Delete CIS 4626 Midterm 2 on / }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText(/No exams yet/)).toBeInTheDocument()
+    expect(calls.some((c) => c.key === 'DELETE /exams/9')).toBe(true)
   })
 })

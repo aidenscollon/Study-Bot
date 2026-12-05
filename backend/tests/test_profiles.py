@@ -62,7 +62,8 @@ def test_patch_null_is_rejected(client, profile):
         {"preferred_time": 0},
         {"study_hours_week": -1},
         {"study_hours_week": 500},
-        {"session_minutes": 0},
+        {"max_session_minutes": 0},
+        {"session_length": "very long"},
         {"username": ""},
     ],
 )
@@ -76,3 +77,10 @@ def test_delete_profile(client, profile):
     # the account and its login sessions are gone
     assert client.get(f"/profiles/{pid}").status_code == 401
     assert client.post("/auth/login", data={"username": "aiden", "password": PASSWORD}).status_code == 401
+
+def test_session_length_defaults_to_medium_and_can_be_changed(client, profile):
+    assert profile["session_length"] == "medium" and profile["max_session_minutes"] == 90
+    pid = profile["profile_id"]
+    r = client.patch(f"/profiles/{pid}", json={"session_length": "short", "max_session_minutes": 45})
+    assert r.status_code == 200
+    assert (r.json()["session_length"], r.json()["max_session_minutes"]) == ("short", 45)

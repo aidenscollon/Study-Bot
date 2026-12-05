@@ -1,10 +1,13 @@
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
 
 from prompt_builder import (
     build_system_prompt,
+    format_exams,
     format_meetings,
+    session_range,
     load_system_prompt_template,
     render_template,
 )
@@ -12,8 +15,12 @@ from prompt_builder import (
 
 def make_profile(**overrides):
     base = dict(username="aiden", major="data science", year=4,
-                study_hours_week=15, session_minutes=90, preferred_time=3)
+                study_hours_week=15, max_session_minutes=90, preferred_time=3)
     return SimpleNamespace(**{**base, **overrides})
+
+
+def make_exam(code, when, title=None):
+    return SimpleNamespace(course_code=code, exam_date=when, title=title)
 
 
 def make_meeting(day, start, end, code="CIS 4626", name=None):
@@ -39,9 +46,56 @@ def test_enum_ints_become_words_not_numbers():
 
 
 def test_sessions_per_week_is_computed_in_code():
-    assert "about 10 sessions" in build_system_prompt(make_profile(), [])  # 15h*60/90
-    assert "about 6 sessions" in build_system_prompt(
-        make_profile(study_hours_week=6, session_minutes=60), [])
+    # medium = 45-90 min: 15 h needs 10 sessions at 90 min, 20 at 45
+    assert "about 10–20 sessions per week" in build_system_prompt(make_profile(), [])
+    # a 60-minute maximum caps the range at 45-60: 6 h = 6 to 8 sessions
+    assert "about 6–8 sessions per week" in build_system_prompt(
+        make_profile(study_hours_week=6, max_session_minutes=60), [])
+
+
+@pytest.mark.parametrize("length, maximum, expected", [
+    ("short", 120, (25, 45)),
+    ("medium", 120, (45, 90)),
+    ("long", 120, (90, 120)),     # capped by the maximum
+    ("long", 60, (60, 60)),       # maximum below the usual range
+    (None, None, (45, 90)),       # missing preference -> medium
+])
+def test_session_range(length, maximum, expected):
+    assert session_range(length, maximum) == expected
+
+
+def test_session_length_preference_and_maximum_reach_the_prompt():
+    p = build_system_prompt(make_profile(session_length="long", max_session_minutes=120), [])
+    assert "Preferred session length: Long, most sessions 90–120 minutes (capped by the maximum)" in p
+    assert "Longest allowed session: 120 minutes" in p
+    assert "longer than the longest allowed session (120 minutes)" in p
+
+
+def test_upcoming_exams_have_weekday_and_days_until_and_skip_past_ones():
+    today = date(2026, 12, 5)  # a Saturday
+    exams = [make_exam("CIS 4626", date(2026, 12, 10), "Midterm 2"),
+             make_exam("MATH 3080", date(2026, 12, 6)),
+             make_exam("BIO 1111", date(2026, 12, 1), "Quiz")]  # already past
+    block = format_exams(exams, today)
+    assert block.splitlines() == [
+        "- Sun 2026-12-06 (tomorrow): MATH 3080 exam",
+        "- Thu 2026-12-10 (in 5 days): CIS 4626 Midterm 2",
+    ]
+    assert format_exams([make_exam("X", today)], today) == "- Sat 2026-12-05 (today): X exam"
+    assert format_exams([], today) == "- No upcoming exams on file."
+
+
+def test_system_prompt_lists_exams_with_today():
+    profile = make_profile(exams=[make_exam("CIS 4626", date(2026, 12, 10), "Midterm 2")])
+    p = build_system_prompt(profile, [], today=date(2026, 12, 5))
+    assert "Today is Sat 2026-12-05." in p
+    assert "- Thu 2026-12-10 (in 5 days): CIS 4626 Midterm 2" in p
+
+
+def test_schedule_prompt_forbids_invented_focus():
+    p = build_system_prompt(make_profile(), [])
+    assert "Never invent topics" in p
+    assert "leave the Focus column out" in p
 
 
 def test_no_placeholders_left_over():
@@ -70,7 +124,7 @@ def test_empty_meetings_has_explicit_fallback():
 
 def test_missing_profile_fields_do_not_crash():
     p = make_profile(major=None, year=None, study_hours_week=None,
-                     session_minutes=None, preferred_time=None)
+                     max_session_minutes=None, preferred_time=None)
     prompt = build_system_prompt(p, [])
     assert "Major: not specified" in prompt
     assert "{{" not in prompt

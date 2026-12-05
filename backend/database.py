@@ -40,10 +40,26 @@ class Database():
     #     Base.metadata.create_all(bind=self.engine)
 
     def init_db(self):
-        Base.metadata.create_all(bind=self.engine)
+        Base.metadata.create_all(bind=self.engine)  # creates missing tables (e.g. exams)
+        self._migrate()
 
         with self.engine.connect() as conn: 
             conn.execute(text("PRAGMA foreign_keys = ON; "))
+
+    def _migrate(self) -> None:
+        """Bring a database made by an older version up to date. create_all() adds missing
+        tables but never changes existing ones, so column changes are applied here.
+        Each step checks first, so this is safe to run on every start."""
+        with self.engine.begin() as conn:
+            columns = {row[1] for row in conn.execute(text("PRAGMA table_info(profiles)"))}
+            # "Session length (minutes)" became "longest session": the old value is kept
+            # as the new maximum.
+            if "session_minutes" in columns and "max_session_minutes" not in columns:
+                conn.execute(text(
+                    "ALTER TABLE profiles RENAME COLUMN session_minutes TO max_session_minutes"))
+            if "session_length" not in columns:
+                conn.execute(text(
+                    "ALTER TABLE profiles ADD COLUMN session_length VARCHAR NOT NULL DEFAULT 'medium'"))
 
     def get_session(self):
         return self.SessionLocal()
@@ -71,7 +87,7 @@ class Database():
                 print((
                     p.profile_id, p.username, p.major,
                     p.year, p.study_hours_week,
-                    p.session_minutes, p.preferred_time
+                    p.max_session_minutes, p.session_length, p.preferred_time
                 ))
 
     def display_all_meetings(self):

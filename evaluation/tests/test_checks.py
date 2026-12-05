@@ -5,7 +5,7 @@ import pytest
 
 from checks import check_citations, check_phrases, check_schedule, cited_numbers, parse_schedule
 
-FEW_SHOT = (Path(__file__).resolve().parents[2] / "prompts" / "few_shot_example.md").read_text()
+PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
 FEW_SHOT_MEETINGS = [
     {"course_code": "BIO 301", "meeting_day": d, "start_time": "09:00", "end_time": "10:15"} for d in ("Mon", "Wed")
 ] + [
@@ -23,8 +23,10 @@ def table(*rows, total=None):
     return text + (f"\nTotal: {total}\n" if total else "")
 
 
-def test_the_prompts_own_few_shot_example_passes_every_rule():
-    checks = check_schedule(FEW_SHOT, FEW_SHOT_MEETINGS, session_max=60, target_minutes=360)
+@pytest.mark.parametrize("example", ["few_shot_example.md", "few_shot_example_exam.md"])
+def test_the_prompts_own_few_shot_examples_pass_every_rule(example):
+    text = (PROMPTS / example).read_text()
+    checks = check_schedule(text, FEW_SHOT_MEETINGS, session_max=90, target_minutes=360)
     assert all(c.status == "pass" for c in checks), [c for c in checks if c.status != "pass"]
 
 
@@ -90,3 +92,27 @@ def test_citations_must_point_to_real_sources():
 def test_phrase_check_passes_or_asks_for_review():
     assert check_phrases("Tuples are IMMUTABLE.", ["immutable"], "x").status == "pass"
     assert check_phrases("Tuples cannot change.", ["immutable"], "x").status == "review"
+
+
+def test_parses_rows_without_a_focus_column():
+    reply = ("| Day | Start | End | Minutes |\n| --- | --- | --- | --- |\n"
+             "| Mon | 10:30 | 11:30 | 60 |\n| Tue | 08:30 | 09:45 | 75 |\n")
+    rows = parse_schedule(reply)
+    assert [(r.day, r.length, r.focus) for r in rows] == [("Mon", 60, ""), ("Tue", 75, "")]
+
+
+def test_invented_focus_is_caught_and_open_or_missing_focus_passes():
+    from checks import check_no_invented_focus
+    invented = "## Weekly Schedule\n| Mon | 10:00 | 11:00 | 60 | CHEM 4331: titration curves |\n"
+    assert check_no_invented_focus(invented).status == "fail"
+    asked = ("| Mon | 10:00 | 11:00 | 60 | Open |\n| Tue | 10:00 | 10:45 | 45 |\n"
+             "## Risk to Watch\nX.\n\nWhat do you want to cover this week?")
+    assert check_no_invented_focus(asked).status == "pass"
+    assert check_no_invented_focus("| Mon | 10:00 | 11:00 | 60 |\n## Risk to Watch\nX.").status == "warn"
+
+
+def test_identical_session_lengths_are_flagged():
+    same = table(("Mon", "10:00", "11:00", 60), ("Tue", "10:00", "11:00", 60), ("Wed", "10:00", "11:00", 60))
+    check = next(c for c in check_schedule(same, [], session_max=90, target_minutes=180)
+                 if c.name == "session lengths vary")
+    assert check.status == "warn"

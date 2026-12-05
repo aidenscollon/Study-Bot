@@ -25,7 +25,7 @@ import shutil
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +33,9 @@ EVAL_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(EVAL_DIR))
 
-from checks import Check, check_absent, check_citations, check_phrases, check_schedule  # noqa: E402
+from checks import (  # noqa: E402
+    Check, check_absent, check_citations, check_no_invented_focus, check_phrases, check_schedule,
+)
 from judge import excerpts_from_prompt, judge, judge_checks  # noqa: E402
 from scenarios import SCENARIOS, Scenario, Turn  # noqa: E402
 
@@ -66,10 +68,10 @@ class OfflineLLM:
         if "SCHEDULING RULES" in system_prompt:
             changed = "**What changed:** Moved a session as requested.\n\n" if "version" in prompt else ""
             text = (changed + "## Assessment\nOffline placeholder.\n\n## Weekly Schedule\n\n"
-                    "| Day | Start | End | Minutes | Focus |\n| --- | --- | --- | --- | --- |\n"
-                    "| Sat | 15:00 | 16:00 | 60 | Review |\n| Sun | 15:00 | 16:00 | 60 | Review |\n\n"
-                    "Total: 2 h 0 min across 2 sessions.\n\n## Rationale\n- Offline.\n\n"
-                    "## Risk to Watch\nNone.")
+                    "| Day | Start | End | Minutes |\n| --- | --- | --- | --- |\n"
+                    "| Sat | 15:00 | 16:00 | 60 |\n| Sun | 15:00 | 15:45 | 45 |\n\n"
+                    "Total: 1 h 45 min across 2 sessions.\n\n## Rationale\n- Offline.\n\n"
+                    "## Risk to Watch\nNone.\n\nWhat do you want to work on this week?")
         elif "[Source 1" in prompt:
             text = "Offline answer: tuples are immutable, lists are mutable [Source 1]."
         else:
@@ -134,6 +136,12 @@ def run_scenario(client, sc: Scenario, delay: float, log, judge_client=None) -> 
 
     if sc.meetings:
         _ok(client.post(f"/profiles/{pid}/meetings", json=sc.meetings, headers=headers), "adding classes")
+    exams = []
+    for code, title, days in sc.exams:
+        when = (date.today() + timedelta(days=days)).isoformat()
+        exams.append(_ok(client.post(f"/profiles/{pid}/exams", headers=headers,
+                                     json={"course_code": code, "title": title, "exam_date": when}),
+                         "adding an exam"))
     uploads = []
     for filename, course in sc.materials:
         data = (EVAL_DIR / "materials" / filename).read_bytes()
@@ -176,7 +184,7 @@ def run_scenario(client, sc: Scenario, delay: float, log, judge_client=None) -> 
         log("      " + " ".join(ICONS[c.status] for c in checks))
 
     return {"name": sc.name, "summary": sc.summary, "profile": profile, "meetings": sc.meetings,
-            "uploads": uploads, "turns": turns,
+            "exams": exams, "uploads": uploads, "turns": turns,
             "system_prompts": system_prompts_used(profile, turns)}
 
 
@@ -194,7 +202,9 @@ def evaluate_turn(turn: Turn, sc: Scenario, user: dict, reply: dict, last_versio
             checks.append(Check("reply contains a schedule", "fail", "no '## Weekly Schedule' section"))
         else:
             target = turn.target_hours if turn.target_hours is not None else sc.profile["study_hours_week"]
-            checks += check_schedule(text, sc.meetings, sc.profile["session_minutes"], round(target * 60))
+            checks += check_schedule(text, sc.meetings, sc.profile["max_session_minutes"], round(target * 60))
+            if not turn.focus_known:
+                checks.append(check_no_invented_focus(text))
             checks.append(Check("schedule version counts up",
                                 "pass" if reply["schedule_version"] == last_version + 1 else "fail",
                                 f"v{reply['schedule_version']} after v{last_version}"))
@@ -248,12 +258,15 @@ def scenario_markdown(res: dict) -> str:
     p = res["profile"]
     time_label, window = TIME_OF_DAY.get(p["preferred_time"], ("?", "?"))
     out = [f"# Evaluation: {res['name']}", "", res["summary"], "",
-           "| Major | Year | Hours/week | Session | Preferred time |", "| --- | --- | --- | --- | --- |",
+           "| Major | Year | Hours/week | Sessions | Preferred time |", "| --- | --- | --- | --- | --- |",
            f"| {p['major']} | {YEAR_LABELS.get(p['year'], p['year'])} | {p['study_hours_week']} | "
-           f"{p['session_minutes']} min | {time_label} ({window}) |", ""]
+           f"{p.get('session_length', 'medium')}, up to {p['max_session_minutes']} min | {time_label} ({window}) |", ""]
     if res["meetings"]:
         out += ["**Classes:** " + "; ".join(f"{m['course_code']} {m['meeting_day']} "
                                             f"{m['start_time']}-{m['end_time']}" for m in res["meetings"]), ""]
+    if res.get("exams"):
+        out += ["**Exams:** " + "; ".join(f"{e['course_code']} {e['title'] or 'exam'} on {e['exam_date']}"
+                                          for e in res["exams"]), ""]
     if res["uploads"]:
         out += ["**Uploaded materials:** " + "; ".join(f"{u['filename']} ({u['course_code']}, "
                                                        f"{u['chunks']} chunks)" for u in res["uploads"]), ""]

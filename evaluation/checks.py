@@ -23,9 +23,11 @@ MIN_GAP_MINUTES = 10         # soft rule: between back-to-back sessions
 
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
+# One table row. The Focus column is optional (left out when the model doesn't know what
+# a session is for). [ \t] rather than \s, so a match never runs on into the next row.
 _ROW = re.compile(
-    r"^\|\s*\**(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\w*\**\s*\|\s*(\d{1,2}:\d{2})\s*\|\s*(\d{1,2}:\d{2})\s*\|"
-    r"\s*(\d+)\s*\|\s*(.*?)\s*\|?\s*$",
+    r"^\|[ \t]*\**(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\w*\**[ \t]*\|[ \t]*(\d{1,2}:\d{2})[ \t]*\|"
+    r"[ \t]*(\d{1,2}:\d{2})[ \t]*\|[ \t]*(\d+)[ \t]*(?:\|[ \t]*([^|\n]*?)[ \t]*)?\|?[ \t]*$",
     re.MULTILINE | re.IGNORECASE,
 )
 _TOTAL = re.compile(r"Total:\s*(\d+)\s*h(?:ours?)?\s*(\d+)\s*min", re.IGNORECASE)
@@ -86,7 +88,7 @@ def check_schedule(reply: str, meetings: Iterable[dict], session_max: int,
     """Hard and soft scheduling rules from prompts/system_prompt.md."""
     sessions = parse_schedule(reply)
     if not sessions:
-        return [Check("schedule table", "fail", "no rows in the Day | Start | End | Minutes | Focus format")]
+        return [Check("schedule table", "fail", "no rows in the Day | Start | End | Minutes (| Focus) format")]
     checks = [Check("schedule table", "pass", f"{len(sessions)} sessions")]
 
     bad_math = [f"{s.label()} says {s.minutes_column}, is {s.length}" for s in sessions
@@ -126,6 +128,11 @@ def check_schedule(reply: str, meetings: Iterable[dict], session_max: int,
     checks.append(Check(f"at least {MIN_GAP_MINUTES} min between sessions", _status(not tight, "warn"),
                         "; ".join(tight)))
 
+    lengths = {s.length for s in sessions}
+    checks.append(Check("session lengths vary",
+                        _status(len(sessions) < 3 or len(lengths) > 1, "warn"),
+                        f"{len(sessions)} sessions, lengths {sorted(lengths)} min"))
+
     total = sum(s.length for s in sessions)
     stated = _TOTAL.search(reply)
     if stated:
@@ -141,6 +148,18 @@ def check_schedule(reply: str, meetings: Iterable[dict], session_max: int,
                             _status(off <= TOTAL_TOLERANCE_MINUTES, "warn"),
                             f"{total} min vs target {target_minutes} min"))
     return checks
+
+
+def check_no_invented_focus(reply: str) -> Check:
+    """When nothing tells the model what to study (no topics mentioned, no exam on file),
+    the prompt says to leave the Focus column out (or write "Open") and ask instead."""
+    invented = [f"{s.label()}: {s.focus}" for s in parse_schedule(reply)
+                if s.focus.strip(" *_.").lower() not in ("", "open", "-", "—")]
+    asks = "?" in reply.rsplit("## Risk to Watch", 1)[-1]
+    if invented:
+        return Check("no invented session focus", "fail", "; ".join(invented))
+    return Check("no invented session focus", "pass" if asks else "warn",
+                 "" if asks else "no Focus given, but no closing question asking what to cover")
 
 
 def cited_numbers(reply: str) -> set[int]:

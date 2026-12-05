@@ -1,4 +1,5 @@
 import re
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +15,7 @@ from user_prompt_builder import (
 
 def make_profile(**overrides):
     base = dict(username="aiden", major="data science", year=4,
-                study_hours_week=15, session_minutes=90, preferred_time=3)
+                study_hours_week=15, max_session_minutes=90, preferred_time=3)
     return SimpleNamespace(**{**base, **overrides})
 
 
@@ -67,8 +68,9 @@ def test_general_requests(text):
 def test_initial_prompt_has_context_example_request_and_instructions():
     p = build_user_prompt("Make me a plan for this week", make_profile())
     assert "Relevant profile details for aiden" in p
-    assert "Weekly target: 15 hours (about 10 sessions)" in p
-    assert "Preferred session length: 90 minutes" in p
+    assert "Weekly target: 15 hours (about 10–20 sessions per week to reach the target)" in p
+    assert "Session length: Medium, most sessions 45–90 minutes, varied; never longer than 90 minutes" in p
+    assert "Upcoming exams: none on file" in p
     assert "Evening (17:00–21:00)" in p
     assert "<example>" in p and "Biology junior" in p
     assert "<student_request>\nMake me a plan for this week\n</student_request>" in p
@@ -107,12 +109,37 @@ def test_student_text_cannot_inject_placeholders_or_close_the_block():
 
 
 def test_missing_profile_fields_do_not_crash():
-    p = build_user_prompt("plan my week", make_profile(study_hours_week=None, session_minutes=None,
+    p = build_user_prompt("plan my week", make_profile(study_hours_week=None, max_session_minutes=None,
                                                        preferred_time=None))
     context = p.split("# FORMAT EXAMPLE")[0]
     assert "- Weekly target: not specified\n" in context
-    assert "- Preferred session length: not specified\n" in context
-    assert "about" not in context  # no bogus session count
+    assert "never longer than the maximum\n" in context
+    assert "sessions per week" not in context  # no bogus session count
+
+
+TODAY = date(2026, 12, 7)  # a Monday
+
+
+def exam(days_away, code="CHEM 220", title="Midterm"):
+    return SimpleNamespace(course_code=code, title=title, exam_date=TODAY + timedelta(days=days_away))
+
+
+def test_no_exam_soon_gets_the_example_without_a_focus_column():
+    p = build_user_prompt("Plan my week", make_profile(exams=[exam(30), exam(-2)]), today=TODAY)
+    example = p.split("<example>")[1]
+    assert "| Day | Start | End   | Minutes |\n" in example
+    assert "Focus" not in example
+
+
+def test_exam_within_two_weeks_gets_the_exam_example_and_is_listed():
+    p = build_user_prompt("Plan my week", make_profile(exams=[exam(4, "CIS 4626", "Midterm 2")]), today=TODAY)
+    assert "- Upcoming exams:\n  - Fri 2026-12-11 (in 4 days): CIS 4626 Midterm 2" in p
+    assert "CHEM 220: midterm prep" in p.split("<example>")[1]
+
+
+def test_course_questions_get_no_example_even_with_an_exam():
+    p = build_user_prompt("Explain gradient descent", make_profile(exams=[exam(1)]), today=TODAY)
+    assert "<example>" not in p
 
 
 def test_negative_versions_rejected():
@@ -130,23 +157,26 @@ def _mins(hhmm: str) -> int:
     return int(h) * 60 + int(m)
 
 
-@pytest.fixture(scope="module")
-def example():
-    text = (PROMPTS_DIR / "few_shot_example.md").read_text(encoding="utf-8")
+@pytest.fixture(scope="module", params=["few_shot_example.md", "few_shot_example_exam.md"])
+def example(request):
+    text = (PROMPTS_DIR / request.param).read_text(encoding="utf-8")
     classes = [(d, _mins(s), _mins(e)) for d, s, e in
                re.findall(r"^- (\w{3}) (\d\d:\d\d)[–-](\d\d:\d\d):", text, re.M)]
     sessions = [(d, _mins(s), _mins(e), int(mins)) for d, s, e, mins in
                 re.findall(r"^\|\s*(\w{3})\s*\|\s*(\d\d:\d\d)\s*\|\s*(\d\d:\d\d)\s*\|\s*(\d+)\s*\|", text, re.M)]
+    focus = re.findall(r"^\|[ \t]*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[ \t]*\|[^|\n]*\|[^|\n]*\|[^|\n]*\|"
+                       r"[ \t]*([^|\n]+?)[ \t]*\|$", text, re.M)
+    low, high = (int(x) for x in re.search(r"most (\d+)[–-](\d+) minutes", text).groups())
     return dict(
-        text=text, classes=classes, sessions=sessions,
+        name=request.param, text=text, classes=classes, sessions=sessions, focus=focus,
         hours=int(re.search(r"(\d+) hours per week", text).group(1)),
-        max_len=int(re.search(r"up to (\d+) minutes", text).group(1)),
+        max_len=int(re.search(r"longest (\d+)", text).group(1)), usual=(low, high),
         window=tuple(_mins(t) for t in re.search(r"\((\d\d:\d\d)[–-](\d\d:\d\d)\)", text).groups()),
     )
 
 
 def test_example_parses(example):
-    assert len(example["classes"]) == 4 and len(example["sessions"]) == 6
+    assert len(example["classes"]) == 4 and len(example["sessions"]) == 5
 
 
 def test_example_has_required_sections_in_order(example):
@@ -191,6 +221,19 @@ def test_example_is_sorted_and_has_gaps_between_back_to_back_sessions(example):
             assert s2 - e1 >= 10
 
 
-def test_example_courses_are_revisited_more_than_once(example):
-    for code in ("BIO 301", "CHEM 220"):
-        assert len(re.findall(rf"\|\s*{code}:", example["text"])) >= 2
+def test_example_varies_session_lengths_within_the_preferred_range(example):
+    lengths = [m for *_, m in example["sessions"]]
+    low, high = example["usual"]
+    assert len(set(lengths)) >= 3
+    assert all(low <= m <= high for m in lengths)
+
+
+def test_example_never_invents_a_focus_and_asks_what_to_work_on(example):
+    if example["name"] == "few_shot_example.md":
+        # nothing known about what to study: no Focus column at all
+        assert "Focus" not in example["text"] and example["focus"] == []
+    else:
+        # the only thing known is the CHEM 220 midterm: every other session is "Open"
+        assert example["focus"] and all(f == "Open" or f.startswith("CHEM 220: midterm") for f in example["focus"])
+        assert not any(d == "Fri" for d, *_ in example["sessions"])  # exam day left free
+    assert example["text"].rstrip().endswith("?") or "?" in example["text"].rstrip().splitlines()[-1]

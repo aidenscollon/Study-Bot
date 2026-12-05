@@ -1,6 +1,15 @@
-// Profile and class-meeting calls (backend/main.py). All need a logged-in student.
+// Profile, class-meeting and exam calls (backend/main.py, backend/exams.py).
+// All need a logged-in student.
 import { request } from './client'
-import type { CourseMeeting, CourseMeetingCreate, CourseMeetingUpdate, Profile, ProfileUpdate } from './types'
+import type {
+  CourseMeeting,
+  CourseMeetingCreate,
+  CourseMeetingUpdate,
+  Exam,
+  ExamCreate,
+  Profile,
+  ProfileUpdate,
+} from './types'
 
 /** Send only the fields that changed. */
 export function updateProfile(profileId: number, changes: ProfileUpdate): Promise<Profile> {
@@ -22,4 +31,17 @@ export function updateMeeting(meetingId: number, changes: CourseMeetingUpdate): 
 
 export function deleteMeeting(meetingId: number): Promise<void> {
   return request<void>(`/meetings/${meetingId}`, { method: 'DELETE' })
+}
+
+/** Soonest first; past exams included so they can be deleted. */
+export function listExams(profileId: number): Promise<Exam[]> {
+  return request<Exam[]>(`/profiles/${profileId}/exams`)
+}
+
+export function createExam(profileId: number, exam: ExamCreate): Promise<Exam> {
+  return request<Exam>(`/profiles/${profileId}/exams`, { json: exam })
+}
+
+export function deleteExam(examId: number): Promise<void> {
+  return request<void>(`/exams/${examId}`, { method: 'DELETE' })
 }

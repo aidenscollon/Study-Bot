@@ -10,12 +10,16 @@ export type Year = 1 | 2 | 3 | 4 | 5;
 /** 1 = Morning, 2 = Afternoon, 3 = Evening, 4 = Night (schemas.PreferredTimeOfDay) */
 export type PreferredTime = 1 | 2 | 3 | 4;
 
+/** The usual length of most sessions (schemas.SessionLength); ranges in profile/options.ts */
+export type SessionLength = 'short' | 'medium' | 'long';
+
 export interface ProfileFields {
   username: string;
   major: string;
   year: Year;
   study_hours_week: number;
-  session_minutes: number;
+  max_session_minutes: number; // no session is ever longer than this
+  session_length: SessionLength;
   preferred_time: PreferredTime;
 }
 
@@ -50,6 +54,20 @@ export interface CourseMeeting extends CourseMeetingCreate {
 }
 
 export type CourseMeetingUpdate = Partial<CourseMeetingCreate>;
+
+// ---- exams -------------------------------------------------------------------
+
+export interface ExamCreate {
+  course_code: string;
+  title?: string | null; // e.g. "Midterm 2"
+  exam_date: string; // "YYYY-MM-DD"
+}
+
+export interface Exam extends ExamCreate {
+  exam_id: number;
+  profile_id: number;
+  title: string | null;
+}
 
 // ---- auth ------------------------------------------------------------------
 

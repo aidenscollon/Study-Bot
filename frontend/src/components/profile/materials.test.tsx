@@ -13,6 +13,7 @@ const base = {
   'GET /openapi.json': { status: 200, body: {} },
   'GET /auth/me': { status: 200, body: PROFILE },
   'GET /profiles/1/meetings': { status: 200, body: [] },
+  'GET /profiles/1/exams': { status: 200, body: [] },
 }
 
 const section = () => within(screen.getByRole('region', { name: 'Course materials' }))

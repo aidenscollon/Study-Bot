@@ -1,7 +1,7 @@
 import json
 from enum import IntEnum
 from typing import Annotated, Any, Literal, Optional
-from datetime import datetime, timezone 
+from datetime import date, datetime, timezone
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 
@@ -12,6 +12,9 @@ class PreferredTimeOfDay(IntEnum):
     AFTERNOON = 2
     EVENING = 3 
     NIGHT = 4
+
+# How long most sessions should be. The ranges are in prompt_builder.SESSION_LENGTHS.
+SessionLength = Literal["short", "medium", "long"]
 
 class Year(IntEnum):
     FRESHMAN = 1
@@ -34,10 +37,13 @@ class ProfileBase(BaseModel):
                                 ge=0,
                                 le=168,
                                 description='Preferred number of study hours per week')
-    session_minutes: int = Field(..., 
-                                 ge=5,
-                                 le=600,
-                                 description='Preferred number of minutes per study session')
+    max_session_minutes: int = Field(...,
+                                     ge=5,
+                                     le=600,
+                                     description='The longest a single study session may be, in minutes')
+    session_length: SessionLength = Field('medium',
+                                          description='Preferred session length: short, medium or long '
+                                                      '(see prompt_builder.SESSION_LENGTHS)')
     preferred_time: PreferredTimeOfDay = Field(..., description='Preferred time to study (1 = Morning, 2 = Afternoon, 3 = Evening, 4 = Night)')
 
     model_config = ConfigDict(from_attributes=True, 
@@ -88,10 +94,11 @@ class ProfileUpdate(BaseModel):
                                             ge=0,
                                             le=168,
                                             description='Preferred number of study hours per week')
-    session_minutes: Optional[int] = Field(None, 
-                                           ge=5,
-                                           le=600,
-                                           description='Preferred number of minutes per study session')
+    max_session_minutes: Optional[int] = Field(None,
+                                               ge=5,
+                                               le=600,
+                                               description='The longest a single study session may be, in minutes')
+    session_length: Optional[SessionLength] = Field(None, description='short, medium or long')
     preferred_time: Optional[PreferredTimeOfDay] = Field(None, description='Preferred time to study (Morning, Afternoon, Evening, Night)')
     
     model_config = ConfigDict(from_attributes=True,
@@ -106,6 +113,29 @@ class ProfileUpdate(BaseModel):
             if getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
+
+# ============================ EXAMS ============================
+
+class ExamCreate(BaseModel):
+    course_code: str = Field(..., min_length=1, max_length=20, examples=["CIS 4626"])
+    title: Optional[str] = Field(None, max_length=100, examples=["Midterm 2"],
+                                 description="What it is, e.g. 'Midterm 2' or 'Final project due'")
+    exam_date: date = Field(..., description="YYYY-MM-DD")
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    @field_validator("title")
+    @classmethod
+    def _blank_title_is_none(cls, value: Optional[str]) -> Optional[str]:
+        return value or None
+
+
+class Exam(ExamCreate):
+    exam_id: int
+    profile_id: int
+
+    model_config = ConfigDict(from_attributes=True)
+
 
 # ============================ COURSE MEETINGS ============================
 

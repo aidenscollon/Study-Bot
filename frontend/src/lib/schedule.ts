@@ -2,9 +2,11 @@
 //
 // The schedule system prompt (prompts/system_prompt.md) asks for a "## Weekly Schedule"
 // section holding a table with the columns Day | Start | End | Minutes | Focus, then a
-// "Total: X h Y min across N sessions." line. This splits the reply into that schedule
-// and the rest of the text (Assessment, Rationale, Risk to Watch). If no rows can be
-// read, it returns null and the reply is shown as written.
+// "Total: X h Y min across N sessions." line. The model leaves the Focus column out when
+// it doesn't know what any session is for, and writes "Open" for single sessions it
+// doesn't know. This splits the reply into that schedule and the rest of the text
+// (Assessment, Rationale, Risk to Watch). If no rows can be read, it returns null and
+// the reply is shown as written.
 import type { Day } from '../api/types'
 import { DAYS } from '../profile/time'
 
@@ -13,7 +15,7 @@ export interface StudySession {
   start: string // "HH:MM"
   end: string
   minutes: number
-  focus: string // e.g. "BIO 3224: metabolic pathway mapping"
+  focus: string // e.g. "BIO 3224: metabolic pathway mapping"; "" when the table has no Focus column
 }
 
 export interface ScheduleReply {
@@ -26,8 +28,10 @@ export interface ScheduleReply {
 
 const HEADING = /^#{1,3}\s*\**\s*Weekly Schedule\s*\**\s*$/im
 const NEXT_HEADING = /^#{1,3}\s/m
+// [ \t] rather than \s throughout: \s also matches newlines, and on a table without a
+// Focus column it would carry the match into the next row and swallow it as the "focus".
 const ROW =
-  /^\|\s*\**([A-Za-z]{3,9})\**\s*\|\s*\**(\d{1,2}:\d{2})\**\s*\|\s*\**(\d{1,2}:\d{2})\**\s*\|\s*\**(\d+)\**\s*\|\s*(.*?)\s*\|?\s*$/gm
+  /^\|[ \t]*\**([A-Za-z]{3,9})\**[ \t]*\|[ \t]*\**(\d{1,2}:\d{2})\**[ \t]*\|[ \t]*\**(\d{1,2}:\d{2})\**[ \t]*\|[ \t]*\**(\d+)\**[ \t]*(?:\|[ \t]*(.*?)[ \t]*\|?[ \t]*)?$/gm
 const TOTAL = /^\s*\**Total:?\**:?\s*(.+?)\.?\s*$/im
 
 function toDay(word: string): Day | null {
@@ -51,7 +55,7 @@ export function parseScheduleReply(markdown: string): ScheduleReply | null {
   for (const m of section.matchAll(ROW)) {
     const day = toDay(m[1])
     if (!day) continue // e.g. the header row ("Day | Start | ...")
-    sessions.push({ day, start: pad(m[2]), end: pad(m[3]), minutes: Number(m[4]), focus: m[5].replace(/\*\*/g, '').trim() })
+    sessions.push({ day, start: pad(m[2]), end: pad(m[3]), minutes: Number(m[4]), focus: (m[5] ?? '').replace(/\*\*/g, '').trim() })
   }
   if (!sessions.length) return null
 
@@ -64,4 +68,9 @@ export function parseScheduleReply(markdown: string): ScheduleReply | null {
 export function splitFocus(focus: string): [string, string] {
   const i = focus.indexOf(':')
   return i > 0 && i <= 24 ? [focus.slice(0, i).trim(), focus.slice(i + 1).trim()] : [focus, '']
+}
+
+/** True when the reply doesn't say what the session is for: no Focus column, or "Open". */
+export function isOpenFocus(focus: string): boolean {
+  return /^(open|-|—|–)?$/i.test(focus.trim())
 }

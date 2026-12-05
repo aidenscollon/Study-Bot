@@ -1,7 +1,7 @@
 // The editable profile fields as a form: text values while typing, checks, and
 // conversion to the API's numbers. Shared by sign-up and the profile editor.
-import type { PreferredTime, Profile, ProfileFields, Year } from '../api/types'
-import { LIMITS } from './options'
+import type { PreferredTime, Profile, ProfileFields, SessionLength, Year } from '../api/types'
+import { LIMITS, SESSION_LENGTH_OPTIONS } from './options'
 
 /** Form values are strings while being typed; converted on submit. */
 export interface ProfileDraft {
@@ -9,7 +9,8 @@ export interface ProfileDraft {
   major: string
   year: string
   study_hours_week: string
-  session_minutes: string
+  max_session_minutes: string
+  session_length: string
   preferred_time: string
 }
 
@@ -20,7 +21,8 @@ export const EMPTY_PROFILE_DRAFT: ProfileDraft = {
   major: '',
   year: '',
   study_hours_week: '',
-  session_minutes: '',
+  max_session_minutes: '',
+  session_length: 'medium', // the backend's default too
   preferred_time: '',
 }
 
@@ -30,7 +32,8 @@ export function draftFromProfile(p: Profile): ProfileDraft {
     major: p.major,
     year: String(p.year),
     study_hours_week: String(p.study_hours_week),
-    session_minutes: String(p.session_minutes),
+    max_session_minutes: String(p.max_session_minutes),
+    session_length: p.session_length,
     preferred_time: String(p.preferred_time),
   }
 }
@@ -48,8 +51,10 @@ export function validateProfileDraft(d: ProfileDraft): ProfileErrors {
   if (!d.year) errors.year = 'Choose your year.'
   if (!wholeNumberIn(d.study_hours_week, LIMITS.hoursMin, LIMITS.hoursMax))
     errors.study_hours_week = `A whole number from ${LIMITS.hoursMin} to ${LIMITS.hoursMax}.`
-  if (!wholeNumberIn(d.session_minutes, LIMITS.sessionMin, LIMITS.sessionMax))
-    errors.session_minutes = `A whole number from ${LIMITS.sessionMin} to ${LIMITS.sessionMax}.`
+  if (!wholeNumberIn(d.max_session_minutes, LIMITS.sessionMin, LIMITS.sessionMax))
+    errors.max_session_minutes = `A whole number from ${LIMITS.sessionMin} to ${LIMITS.sessionMax}.`
+  if (!SESSION_LENGTH_OPTIONS.some((o) => o.value === d.session_length))
+    errors.session_length = 'Choose a session length.'
   if (!d.preferred_time) errors.preferred_time = 'Choose a time of day.'
   return errors
 }
@@ -60,7 +65,8 @@ export function profileFromDraft(d: ProfileDraft): ProfileFields {
     major: d.major.trim(),
     year: Number(d.year) as Year,
     study_hours_week: Number(d.study_hours_week),
-    session_minutes: Number(d.session_minutes),
+    max_session_minutes: Number(d.max_session_minutes),
+    session_length: d.session_length as SessionLength,
     preferred_time: Number(d.preferred_time) as PreferredTime,
   }
 }

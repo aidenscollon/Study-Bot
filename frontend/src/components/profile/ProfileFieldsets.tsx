@@ -1,5 +1,5 @@
 import type { ProfileDraft, ProfileErrors } from '../../profile/profileForm'
-import { LIMITS, TIME_OPTIONS, YEAR_OPTIONS } from '../../profile/options'
+import { LIMITS, SESSION_LENGTH_OPTIONS, TIME_OPTIONS, YEAR_OPTIONS } from '../../profile/options'
 import { describedBy } from '../describedBy'
 import { Field } from '../Field'
 
@@ -11,7 +11,8 @@ interface Props {
 }
 
 const HOURS_HINT = 'Your usual weekly goal. You can change it any time.'
-const SESSION_HINT = 'The longest you like to study in one sitting.'
+const MAX_HINT = 'No session will be longer than this.'
+const LENGTH_HINT = 'Most sessions fall in this range, with lengths varied to fit your week.'
 
 /** "About you" and "How you like to study": used by sign-up and by the profile editor. */
 export function ProfileFieldsets({ idPrefix, draft, errors, onChange }: Props) {
@@ -66,40 +67,56 @@ export function ProfileFieldsets({ idPrefix, draft, errors, onChange }: Props) {
             />
           </Field>
           <Field
-            id={id('session_minutes')}
-            label="Session length (minutes)"
-            hint={SESSION_HINT}
-            error={errors.session_minutes}
+            id={id('max_session_minutes')}
+            label="Max session length (minutes)"
+            hint={MAX_HINT}
+            error={errors.max_session_minutes}
           >
             <input
-              {...control('session_minutes', SESSION_HINT)}
+              {...control('max_session_minutes', MAX_HINT)}
               type="number"
               inputMode="numeric"
               min={LIMITS.sessionMin}
               max={LIMITS.sessionMax}
               step={5}
-              value={draft.session_minutes}
-              onChange={(e) => onChange('session_minutes', e.target.value)}
+              value={draft.max_session_minutes}
+              onChange={(e) => onChange('max_session_minutes', e.target.value)}
             />
           </Field>
         </div>
-        <Field id={id('preferred_time')} label="Preferred time of day" error={errors.preferred_time}>
-          <select
-            {...control('preferred_time')}
-            required
-            value={draft.preferred_time}
-            onChange={(e) => onChange('preferred_time', e.target.value)}
-          >
-            <option value="" disabled>
-              Select…
-            </option>
-            {TIME_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label} ({o.window})
+        <div className="form-row">
+          <Field id={id('session_length')} label="Preferred session length" hint={LENGTH_HINT} error={errors.session_length}>
+            <select
+              {...control('session_length', LENGTH_HINT)}
+              required
+              value={draft.session_length}
+              onChange={(e) => onChange('session_length', e.target.value)}
+            >
+              {SESSION_LENGTH_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label} ({o.low}–{o.high} min)
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field id={id('preferred_time')} label="Preferred time of day" error={errors.preferred_time}>
+            <select
+              {...control('preferred_time')}
+              required
+              value={draft.preferred_time}
+              onChange={(e) => onChange('preferred_time', e.target.value)}
+            >
+              <option value="" disabled>
+                Select…
               </option>
-            ))}
-          </select>
-        </Field>
+              {TIME_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label} ({o.window})
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
       </fieldset>
     </>
   )

@@ -2,7 +2,7 @@ import type { CourseMeeting, PreferredTime } from '../../api/types'
 import { TIME_OPTIONS } from '../../profile/options'
 import { DAY_NAMES, preferredWindow } from '../../profile/time'
 import type { StudySession } from '../../lib/schedule'
-import { splitFocus } from '../../lib/schedule'
+import { isOpenFocus, splitFocus } from '../../lib/schedule'
 import { LegendItem } from '../calendar/Legend'
 import { WeekCalendar, type CalendarItem } from '../calendar/WeekCalendar'
 
@@ -22,7 +22,9 @@ interface Props {
 /**
  * A schedule reply as a calendar: study sessions as solid blocks, the student's classes
  * faintly behind them, the preferred study window hatched; then the sessions as a
- * list (the accessible, readable version with the full focus of each session).
+ * list (the accessible, readable version with the full focus of each session). Sessions
+ * the reply gives no focus for are labelled "Study"; the list drops its Focus column
+ * when no session has one.
  */
 export function ScheduleView({ sessions, total, version, context }: Props) {
   const items: CalendarItem[] = [
@@ -36,10 +38,11 @@ export function ScheduleView({ sessions, total, version, context }: Props) {
       kind: 'class' as const,
     })),
     ...sessions.map((s, i) => {
-      const [title, detail] = splitFocus(s.focus)
+      const [title, detail] = isOpenFocus(s.focus) ? ['Study', ''] : splitFocus(s.focus)
       return { key: `s${i}`, day: s.day, start: s.start, end: s.end, title, detail, kind: 'session' as const }
     }),
   ]
+  const showFocus = sessions.some((s) => !isOpenFocus(s.focus))
   const window = context.preferredTime ? preferredWindow(context.preferredTime) : undefined
   const time = TIME_OPTIONS.find((o) => o.value === context.preferredTime)
 
@@ -74,7 +77,7 @@ export function ScheduleView({ sessions, total, version, context }: Props) {
             <th scope="col">Day</th>
             <th scope="col">Time</th>
             <th scope="col">Min</th>
-            <th scope="col">Focus</th>
+            {showFocus && <th scope="col">Focus</th>}
           </tr>
         </thead>
         <tbody>
@@ -87,7 +90,7 @@ export function ScheduleView({ sessions, total, version, context }: Props) {
                 {s.start}–{s.end}
               </td>
               <td className="num">{s.minutes}</td>
-              <td>{s.focus}</td>
+              {showFocus && <td className={isOpenFocus(s.focus) ? 'muted' : undefined}>{s.focus || 'Open'}</td>}
             </tr>
           ))}
         </tbody>

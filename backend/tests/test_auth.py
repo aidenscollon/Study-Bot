@@ -119,8 +119,10 @@ def test_profile_created_outside_the_api_cannot_log_in(client):
 
 
 # --- every protected endpoint ------------------------------------------------------
-# (method, path, json body). {pid}, {mid}, {cid}, {did} are filled from a second student's
+# (method, path, json body). {pid}, {mid}, {cid}, {did}, {eid} are filled from a second student's
 # real data, so "as another student" tests hit things that exist but aren't yours.
+
+EXAM = {"course_code": "CIS 4626", "title": "Midterm", "exam_date": "2026-12-10"}
 
 ENDPOINTS = [
     ("GET", "/auth/me", None),
@@ -141,6 +143,9 @@ ENDPOINTS = [
     ("GET", "/profiles/{pid}/documents", None),
     ("DELETE", "/documents/{did}", None),
     ("GET", "/profiles/{pid}/system-prompt", None),
+    ("POST", "/profiles/{pid}/exams", EXAM),
+    ("GET", "/profiles/{pid}/exams", None),
+    ("DELETE", "/exams/{eid}", None),
 ]
 
 
@@ -153,7 +158,8 @@ def victim(client):
     cid = client.post(f"/profiles/{pid}/conversations", headers=headers).json()["conversation_id"]
     did = client.post(f"/profiles/{pid}/documents", headers=headers,
                       files={"file": ("notes.txt", b"Sean's private notes.")}).json()["document_id"]
-    return {"pid": pid, "mid": mid, "cid": cid, "did": did, "headers": headers}
+    eid = client.post(f"/profiles/{pid}/exams", json=EXAM, headers=headers).json()["exam_id"]
+    return {"pid": pid, "mid": mid, "cid": cid, "did": did, "eid": eid, "headers": headers}
 
 
 def call(client, method, path, body, ids, headers=None):
@@ -177,7 +183,8 @@ def test_endpoint_list_covers_the_whole_api():
     actual = set()
     for path, ops in api.openapi()["paths"].items():
         normalized = (path.replace("{profile_id}", "{pid}").replace("{meeting_id}", "{mid}")
-                      .replace("{conversation_id}", "{cid}").replace("{document_id}", "{did}"))
+                      .replace("{conversation_id}", "{cid}").replace("{document_id}", "{did}")
+                      .replace("{exam_id}", "{eid}"))
         actual |= {(m.upper(), normalized) for m in ops}
     assert actual - public == listed
 
