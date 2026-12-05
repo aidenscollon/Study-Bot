@@ -1086,30 +1086,85 @@ a {
   max-width: 22em;
 }
 
+/* Example requests: a dashed frame and muted italic quotes mark them as samples,
+   distinct from real content (which uses solid rules). */
+.study-home-intro {
+  max-width: 60ch;
+}
+
 .examples {
   margin: 0;
-  border-top: 1px solid var(--rule);
+  padding: var(--space-4) var(--space-5) var(--space-2);
+  border: 1px dashed var(--rule-strong);
 }
 
-.examples > div {
-  display: grid;
-  grid-template-columns: 8rem 1fr;
-  gap: var(--space-4);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--rule);
+.examples-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px dashed var(--rule);
+  font-size: 0.8rem;
 }
 
-.examples dt {
-  font-size: 0.75rem;
+.examples-label {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
-  padding-top: 3px;
 }
 
-.examples dd {
+.examples-list {
   margin: 0;
+}
+
+.examples-list > div {
+  display: grid;
+  grid-template-columns: 13rem 1fr;
+  column-gap: var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.examples-list > div + div {
+  border-top: 1px dashed var(--rule);
+}
+
+.examples-list dt {
+  grid-row: span 3;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.examples-list dd {
+  grid-column: 2;
+  margin: 0;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.examples-list dd + dd {
+  margin-top: var(--space-1);
+}
+
+.eg {
+  margin-right: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-style: normal;
+}
+
+@media (max-width: 720px) {
+  .examples-list > div {
+    grid-template-columns: 1fr;
+  }
+  .examples-list dt {
+    grid-row: auto;
+    margin-bottom: var(--space-1);
+  }
+  .examples-list dd {
+    grid-column: 1;
+  }
 }
 
 .study-home-actions {
@@ -1128,10 +1183,6 @@ a {
 @media (max-width: 720px) {
   .main-study {
     padding: var(--space-6) var(--space-4) var(--space-8);
-  }
-  .examples > div {
-    grid-template-columns: 1fr;
-    gap: var(--space-1);
   }
 }
 

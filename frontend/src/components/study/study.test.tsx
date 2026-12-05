@@ -49,6 +49,17 @@ describe('conversation list', () => {
     ])
   })
 
+  it('labels the example requests as examples, not saved conversations', async () => {
+    mockApi(base)
+    renderApp()
+    const examples = await screen.findByRole('figure', { name: /Examples/ })
+    expect(examples).toHaveTextContent('For illustration only. These aren’t saved conversations.')
+    expect(within(examples).getByText('Explain LoRA.')).toBeInTheDocument()
+    // examples are not links or buttons: they don't look like (or act like) real conversations
+    expect(within(examples).queryAllByRole('link')).toHaveLength(0)
+    expect(within(examples).queryAllByRole('button')).toHaveLength(0)
+  })
+
   it('says so when there are none', async () => {
     mockApi({ ...base, 'GET /profiles/1/conversations': { status: 200, body: [] } })
     renderApp()
