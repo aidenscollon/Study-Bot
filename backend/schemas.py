@@ -240,6 +240,8 @@ class Message(BaseModel):
     output_tokens: Optional[int] = None
     thinking_tokens: Optional[int] = None
     truncated: bool = False
+    grounding: Optional["GroundingOut"] = Field(
+        None, description="Course questions: is the reply backed by the student's materials?")
     sources: list["Source"] = Field(
         default_factory=list, description="Course-material excerpts the reply could cite as [Source N]")
 
@@ -253,6 +255,17 @@ class Message(BaseModel):
             return []
         return json.loads(value) if isinstance(value, str) else value
 
+    @model_validator(mode="after")
+    def _add_grounding(self):
+        # Computed from the stored reply and sources, so it needs no database column.
+        if self.role == "assistant" and self.grounding is None:
+            from grounding import assess
+
+            result = assess(self.content, self.sources)
+            if result is not None:
+                self.grounding = GroundingOut(**result.__dict__)
+        return self
+
 
 class Source(BaseModel):
     n: int = Field(..., description="The N in [Source N] as cited in the reply")
@@ -261,6 +274,19 @@ class Source(BaseModel):
     page: Optional[int] = None
     course_code: Optional[str] = None
     snippet: str = Field(..., description="The start of the excerpt, for display")
+    relevance: Optional[float] = Field(
+        None, description="Cosine similarity of the excerpt to the search query (1.0 = same meaning)")
+
+
+class GroundingOut(BaseModel):
+    """Live signals for course-question replies (see grounding.py)."""
+    status: Literal["grounded", "weak_retrieval", "uncited", "invalid_citations"]
+    note: str = Field(..., description="A sentence the front end can show the student")
+    cited: list[int] = Field(default_factory=list, description="Source numbers the reply cites")
+    invalid_citations: list[int] = Field(default_factory=list,
+                                         description="Cited numbers that match no source")
+    top_relevance: Optional[float] = Field(None, description="Relevance of the best excerpt")
+    threshold: float = Field(..., description="Below this, retrieval counts as weak")
 
 
 Message.model_rebuild()

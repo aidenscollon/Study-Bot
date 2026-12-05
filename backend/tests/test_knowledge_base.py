@@ -161,3 +161,41 @@ def test_format_docs_and_sources():
     assert [(s.n, s.document_id, s.page, s.course_code) for s in sources] == [
         (1, 3, 2, "CIS 4626"), (2, 4, 1, None)]
     assert len(sources[1].snippet) == 200 and sources[1].snippet.endswith("…")
+
+
+# --- relevance scores ------------------------------------------------------------
+
+class CountingEmbedding(DeterministicFakeEmbedding):
+    queries: int = 0
+
+    def embed_query(self, text):
+        object.__setattr__(self, "queries", self.queries + 1)
+        return super().embed_query(text)
+
+
+def test_retrieve_scores_each_chunk_with_one_query_embedding(tmp_path):
+    emb = CountingEmbedding(size=64)
+    kb = KnowledgeBase(emb, tmp_path / "c")
+    for i, text in enumerate(["BERT uses only the encoder.", "GPT uses only the decoder.", "Pasta recipe."]):
+        add(kb, 1, i, text)
+    docs = kb.retrieve(1, "BERT uses only the encoder.")
+    assert emb.queries == 1
+    scores = [d.metadata["relevance"] for d in docs]
+    assert docs[0].page_content == "BERT uses only the encoder."
+    # relevance, not distance: the exact match is 1.0, the most relevant, and first
+    assert scores[0] == pytest.approx(1.0) and all(s < 0.99 for s in scores[1:])
+
+
+def test_similarity_search_type_is_plain_top_k_by_relevance(kb):
+    for i in range(6):
+        add(kb, 1, i, f"Paragraph {i} about transformers.")
+    scores = [d.metadata["relevance"] for d in kb.retrieve(1, "transformers", search_type="similarity")]
+    assert len(scores) == kbm.TOP_K and scores == sorted(scores, reverse=True)
+    with pytest.raises(ValueError):
+        kb.retrieve(1, "x", search_type="bm25")
+
+
+def test_sources_carry_relevance(kb):
+    add(kb, 1, 1, "Self-attention lets tokens attend.")
+    (source,) = to_sources(kb.retrieve(1, "Self-attention lets tokens attend."))
+    assert source.relevance == pytest.approx(1.0)

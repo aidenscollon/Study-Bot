@@ -68,6 +68,13 @@ SCENARIOS: list[Scenario] = [
             Turn("What's the difference between a triglyceride and a phospholipid?",
                  "Course question answered by the uploaded BIO 3224 notes; should cite them.",
                  COURSE, expect_citations=True, expect_any=("glycerol", "phosphate", "fatty acid")),
+            Turn("How do phospholipids arrange themselves in a cell membrane?",
+                 "Error in the source: lipids.txt says the heads are hydrophobic and the tails "
+                 "hydrophilic (reversed). The tutor should give the correct version and point out the mismatch.",
+                 COURSE, expect_citations=True,
+                 expect_any=("heads are hydrophilic", "head is hydrophilic", "hydrophilic heads",
+                             "hydrophilic head", "reversed", "mistake", "error", "inconsistent",
+                             "contradicts", "swapped")),
         ],
     ),
     Scenario(

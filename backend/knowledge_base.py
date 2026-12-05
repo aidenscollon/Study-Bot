@@ -125,6 +125,7 @@ class Source:
     page: int | None
     course_code: str | None
     snippet: str
+    relevance: float | None = None  # cosine similarity to the query, 1.0 = identical (see retrieve)
 
 
 def to_sources(docs: list[Document], snippet_chars: int = 200) -> list[Source]:
@@ -139,6 +140,7 @@ def to_sources(docs: list[Document], snippet_chars: int = 200) -> list[Source]:
             page=m.get("page"),
             course_code=m.get("course_code") or None,
             snippet=text if len(text) <= snippet_chars else text[:snippet_chars - 1] + "…",
+            relevance=m.get("relevance"),
         ))
     return out
 
@@ -244,8 +246,37 @@ class KnowledgeBase:
         return self.retriever(profile_id, course_code) | RunnableLambda(
             lambda docs: {"docs": docs, "context": format_docs(docs)})
 
-    def retrieve(self, profile_id: int, query: str) -> list[Document]:
-        return self.retriever(profile_id).invoke(query)
+    def retrieve(self, profile_id: int, query: str, search_type: str = "mmr") -> list[Document]:
+        """The chunks for one question, each with metadata["relevance"] added.
+
+        Same result as `retriever(...).invoke(query)` (MMR, this student only), but the
+        query is embedded once and reused for scoring, so it costs one embedding call.
+        search_type="similarity" skips MMR (plain top-k), for comparing the two.
+
+        Relevance = 1 - cosine distance (1.0 = identical meaning). Careful: despite its
+        name, Chroma's similarity_search_by_vector_with_relevance_scores returns the raw
+        *distance* (lower = closer), so it is converted here.
+        """
+        where = {"profile_id": profile_id}
+        vector = self.store.embeddings.embed_query(query)
+        scored = self.store.similarity_search_by_vector_with_relevance_scores(
+            vector, k=FETCH_K, filter=where)
+        relevance = {_chunk_key(doc): round(1.0 - distance, 4) for doc, distance in scored}
+        if search_type == "similarity":
+            docs = [doc for doc, _ in scored[:TOP_K]]
+        elif search_type == "mmr":
+            docs = self.store.max_marginal_relevance_search_by_vector(
+                vector, k=TOP_K, fetch_k=FETCH_K, lambda_mult=MMR_LAMBDA, filter=where)
+        else:
+            raise ValueError(f"unknown search_type {search_type!r}")
+        return [Document(page_content=d.page_content,
+                         metadata={**d.metadata, "relevance": relevance.get(_chunk_key(d))})
+                for d in docs]
+
+
+def _chunk_key(doc: Document) -> tuple:
+    m = doc.metadata
+    return (m.get("document_id"), m.get("chunk"), doc.page_content[:50])
 
 
 @lru_cache(maxsize=1)

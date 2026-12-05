@@ -29,7 +29,6 @@ _ROW = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 _TOTAL = re.compile(r"Total:\s*(\d+)\s*h(?:ours?)?\s*(\d+)\s*min", re.IGNORECASE)
-_CITATION = re.compile(r"\[Sources?\s+([^\]]+)\]", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -145,11 +144,12 @@ def check_schedule(reply: str, meetings: Iterable[dict], session_max: int,
 
 
 def cited_numbers(reply: str) -> set[int]:
-    """{1, 2} from '[Source 1]', '[Source 1, Source 2]', '[Sources 1 and 2]', '[Source 1, 2]'."""
-    numbers: set[int] = set()
-    for inside in _CITATION.findall(reply):
-        numbers |= {int(n) for n in re.findall(r"\d+", inside)}
-    return numbers
+    """{1, 2} from '[Source 1]', '[Source 1, Source 2]', '[Sources 1 and 2]', '[Source 1, 2]'.
+    The app's own parser (backend/grounding.py), so the live signals and the evaluation
+    always agree on what counts as a citation."""
+    from grounding import cited_numbers as parse
+
+    return parse(reply)
 
 
 def check_citations(reply: str, n_sources: int, expect_citations: bool) -> list[Check]:

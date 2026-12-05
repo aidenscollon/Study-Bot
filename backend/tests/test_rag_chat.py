@@ -145,3 +145,22 @@ def test_tutor_prompt_lists_the_students_courses(client, profile, conversation, 
     send(client, conversation, "What is attention?")
     system_prompt, _ = fake_llm.calls[0]
     assert "Courses this term: CIS 4626 (Intro to Deep Learning and LLMs)" in system_prompt
+
+
+def test_reply_returns_relevance_and_grounding(client, profile, conversation, fake_llm):
+    text = b"Backpropagation applies the chain rule to compute gradients."
+    upload(client, profile["profile_id"], "lec5.txt", text)
+    # search for the chunk's exact text, so the fake embeddings score it 1.0
+    use_router(FixedRouter("course_question", search_query=text.decode()))
+    fake_llm.replies = ["It uses the chain rule [Source 1]."]
+    reply = send(client, conversation, "how does backprop work?").json()["assistant_message"]
+    assert reply["sources"][0]["relevance"] == pytest.approx(1.0)
+    assert reply["grounding"]["status"] == "grounded"
+    assert reply["grounding"]["cited"] == [1]
+
+    fake_llm.replies = ["It uses the chain rule [Source 7]."]
+    reply = send(client, conversation, "again?").json()["assistant_message"]
+    assert reply["grounding"]["status"] == "invalid_citations"
+    # and it is still there when the conversation is read back later
+    stored = client.get(f"/conversations/{conversation['conversation_id']}").json()["messages"]
+    assert stored[-1]["grounding"]["invalid_citations"] == [7]

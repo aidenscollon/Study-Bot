@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(EVAL_DIR))
 
 from checks import Check, check_absent, check_citations, check_phrases, check_schedule  # noqa: E402
+from judge import excerpts_from_prompt, judge, judge_checks  # noqa: E402
 from scenarios import SCENARIOS, Scenario, Turn  # noqa: E402
 
 ICONS = {"pass": "✅", "fail": "❌", "warn": "⚠️", "review": "🔎"}
@@ -123,7 +124,7 @@ def send_with_retry(client, path, payload, headers, log):
     return r, elapsed
 
 
-def run_scenario(client, sc: Scenario, delay: float, log) -> dict:
+def run_scenario(client, sc: Scenario, delay: float, log, judge_client=None) -> dict:
     password = secrets.token_urlsafe(12)
     profile = _ok(client.post("/profiles", json={"username": sc.name, "password": password, **sc.profile}),
                   "sign-up")
@@ -161,9 +162,16 @@ def run_scenario(client, sc: Scenario, delay: float, log) -> dict:
         checks = evaluate_turn(turn, sc, user, reply, last_version)
         if reply["schedule_version"]:
             last_version = reply["schedule_version"]
+        judged = None
+        excerpts = excerpts_from_prompt(user["prompt"])
+        if judge_client is not None and user["route"] == "course_question" and excerpts:
+            log("      judging faithfulness...")
+            judged = judge(judge_client, turn.message, excerpts, reply["content"])
+            checks += judge_checks(judged)
         turns.append({"turn": i, "message": turn.message, "tests": turn.tests,
                       "expect_route": list(turn.expect_route), "seconds": round(elapsed, 2),
                       "user_message": user, "assistant_message": reply,
+                      "judge": judged.to_dict() if judged else None,
                       "checks": [c.to_dict() for c in checks]})
         log("      " + " ".join(ICONS[c.status] for c in checks))
 
@@ -199,6 +207,10 @@ def evaluate_turn(turn: Turn, sc: Scenario, user: dict, reply: dict, last_versio
                                         "acknowledges the new weekly target"))
     if route == "course_question":
         checks += check_citations(text, len(reply["sources"]), turn.expect_citations)
+        g = reply.get("grounding")
+        if turn.expect_citations and g:
+            checks.append(Check("live grounding signal", "pass" if g["status"] == "grounded" else "warn",
+                                f"{g['status']} (best relevance {g['top_relevance']})"))
     if turn.expect_any:
         checks.append(check_phrases(text, turn.expect_any, "expected content"))
     if turn.expect_none:
@@ -259,17 +271,30 @@ def scenario_markdown(res: dict) -> str:
             continue
         u, a = t["user_message"], t["assistant_message"]
         tokens = f"{a['input_tokens']} / {a['output_tokens']} / {a['thinking_tokens']}"
-        out += ["| Route | Router | Search query | Schedule version | Tokens in / out / thinking | Time |",
-                "| --- | --- | --- | --- | --- | --- |",
+        g = a.get("grounding")
+        grounding = f"{g['status']} (best relevance {g['top_relevance']})" if g else "-"
+        out += ["| Route | Router | Search query | Schedule version | Grounding | Tokens in / out / thinking | Time |",
+                "| --- | --- | --- | --- | --- | --- | --- |",
                 f"| {u['route']} | {u['router']} | {u['search_query'] or '-'} | "
-                f"{a['schedule_version'] or '-'} | {tokens} | {t['seconds']} s |", "", "**Checks**", ""]
+                f"{a['schedule_version'] or '-'} | {grounding} | {tokens} | {t['seconds']} s |", "",
+                "**Checks**", ""]
         out += [f"- {ICONS[c['status']]} {c['name']}" + (f": {c['detail']}" if c["detail"] else "")
                 for c in t["checks"]]
         out += ["", _details("User prompt sent to the model", u["prompt"]), "", "**Reply**", "",
                 _quote(a["content"]), ""]
         if a["sources"]:
             out += ["**Sources given to the model**", ""]
-            out += [f"{s['n']}. {s['filename']}, p. {s['page']}: {s['snippet']}" for s in a["sources"]]
+            out += [f"{s['n']}. {s['filename']}, p. {s['page']} (relevance {s.get('relevance')}): {s['snippet']}"
+                    for s in a["sources"]]
+            out.append("")
+        j = t.get("judge")
+        if j and not j.get("error"):
+            out += [f"**LLM judge** (faithfulness: {'-' if j['faithfulness'] is None else format(j['faithfulness'], '.0%')})"
+                    f" {j['summary']}", "", "| Claim | Cited | Verdict | Misattributed | Labelled general knowledge |",
+                    "| --- | --- | --- | --- | --- |"]
+            out += [f"| {c['claim']} | {', '.join(map(str, c['cited'])) or '-'} | {c['verdict']} | "
+                    f"{'yes' if c['misattributed'] else ''} | {'yes' if c['labelled_general_knowledge'] else ''} |"
+                    for c in j["claims"]]
             out.append("")
     return "\n".join(out)
 
@@ -278,7 +303,7 @@ def summary_markdown(results: list[dict], started: str, offline: bool, model: st
     rows, attention = [], []
     totals = {"pass": 0, "fail": 0, "warn": 0, "review": 0}
     routes_ok = routes_all = fallbacks = 0
-    seconds, tokens = [], []
+    seconds, tokens, faithfulness, grounding = [], [], [], {}
     for res in results:
         for t in res["turns"]:
             counts = {k: 0 for k in totals}
@@ -296,6 +321,12 @@ def summary_markdown(results: list[dict], started: str, offline: bool, model: st
             fallbacks += t.get("user_message", {}).get("router") == "fallback"
             seconds.append(t["seconds"])
             a = t.get("assistant_message")
+            j = t.get("judge")
+            if j and j.get("faithfulness") is not None:
+                faithfulness.append(j["faithfulness"])
+            if a and a.get("grounding"):
+                status = a["grounding"]["status"]
+                grounding[status] = grounding.get(status, 0) + 1
             if a and a["output_tokens"] is not None:
                 tokens.append((a["input_tokens"] or 0) + (a["output_tokens"] or 0) + (a["thinking_tokens"] or 0))
             status = "❌" if counts["fail"] else "⚠️" if counts["warn"] else "🔎" if counts["review"] else "✅"
@@ -311,7 +342,12 @@ def summary_markdown(results: list[dict], started: str, offline: bool, model: st
            f"- Checks: {totals['pass']} passed, {totals['fail']} failed, {totals['warn']} warnings, "
            f"{totals['review']} for human review",
            f"- Average time per message: {avg(seconds):.1f} s; average tokens per reply "
-           f"(in + out + thinking): {avg(tokens):.0f}", "",
+           f"(in + out + thinking): {avg(tokens):.0f}",
+           "- Live grounding signals on course answers: "
+           + (", ".join(f"{k} {v}" for k, v in sorted(grounding.items())) or "none"),
+           "- LLM judge faithfulness (share of cited claims supported): "
+           + (f"{avg(faithfulness):.0%} average over {len(faithfulness)} answers" if faithfulness else "not run"),
+           "",
            "| Student | Turn | Message | Route | Checks pass / fail / warn / review | |",
            "| --- | --- | --- | --- | --- | --- |", *rows, "",
            "## Needs attention", "", *(attention or ["Nothing: every check passed."]), "",
@@ -331,6 +367,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--delay", type=float, default=None,
                     help="seconds between messages, to stay under rate limits (default 3; 0 offline)")
     ap.add_argument("--out", type=Path, default=EVAL_DIR / "results", help="results folder")
+    ap.add_argument("--no-judge", action="store_true",
+                    help="skip the LLM faithfulness judge on course answers (saves one call each)")
     ap.add_argument("--keep-data", type=Path, default=None,
                     help="keep the eval database/vector store in this folder (default: temporary)")
     args = ap.parse_args(argv)
@@ -343,6 +381,11 @@ def main(argv: list[str] | None = None) -> int:
     data_dir = args.keep_data or Path(tempfile.mkdtemp(prefix="studybot-eval-"))
     prepare_environment(data_dir)
     client = build_client(args.offline)
+    judge_client = None
+    if not args.offline and not args.no_judge:
+        from judge import make_client
+
+        judge_client = make_client()
 
     started = datetime.now().strftime("%Y-%m-%d %H:%M")
     out_dir = args.out / (datetime.now().strftime("%Y%m%d-%H%M%S") + ("-offline" if args.offline else ""))
@@ -353,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for sc in chosen:
             print(f"  {sc.name}: {sc.summary}")
-            results.append(run_scenario(client, sc, delay, print))
+            results.append(run_scenario(client, sc, delay, print, judge_client))
     finally:
         model = "offline-fake" if args.offline else os.getenv("GEMINI_MODEL", "?")
         for res in results:
