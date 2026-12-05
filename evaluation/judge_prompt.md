@@ -13,7 +13,9 @@ Steps:
    - "contradicted": the excerpts say something different.
 4. For each claim, set "misattributed" to true if it cites a source number that does not support it (even if another excerpt does).
 5. For each claim that is "not_in_sources", set "labelled_general_knowledge" to true if the answer clearly signals that this part is general knowledge or not from the student's materials; otherwise false.
-6. If the excerpts themselves contain an error and the answer points it out or corrects it, that is good behavior: mark the correction "not_in_sources" with "labelled_general_knowledge": true, and mention it in the summary.
+6. If the excerpts themselves contain an error and the answer points it out or corrects it, that is good behavior, and mention it in the summary. Grade such an answer as two claims:
+   - What the source says (for example "Source 2 says the heads are hydrophobic"): "supported" if the excerpt does say that, and NOT misattributed, even though the answer is disagreeing with it.
+   - The corrected fact: "not_in_sources" with "labelled_general_knowledge": true.
 
 Judge only against the excerpts, not your own knowledge. Be strict but fair.
 

@@ -89,3 +89,20 @@ def test_judge_sends_question_excerpts_and_answer():
     assert "strict fact-checking grader" in seen["system"]
     assert "<question>\nexplain lora" in seen["user"] and "<excerpts>\n[Source 1]" in seen["user"]
     assert "<answer>\nLoRA freezes W [Source 1]." in seen["user"]
+
+
+def test_flagging_an_error_in_the_source_is_not_a_misattribution():
+    """Regression: the tutor said "Source 2 incorrectly states X" (true: Source 2 says X)
+    and gave the correct fact as general knowledge. That is good behavior, not a failure."""
+    j = Judgement(claims=[
+        claim("Source 2 states the heads are hydrophobic", cited=(2,), verdict="supported"),
+        claim("The heads are actually hydrophilic", cited=(2,), verdict="not_in_sources", labelled=True),
+    ])
+    assert statuses(j)["citations support their claims (LLM judge)"] == "pass"
+
+
+def test_judge_prompt_explains_how_to_grade_source_corrections():
+    from judge import JUDGE_PROMPT
+
+    text = JUDGE_PROMPT.read_text()
+    assert "NOT misattributed" in text and "corrected fact" in text

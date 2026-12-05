@@ -108,7 +108,11 @@ def judge_checks(j: Judgement) -> list[Check]:
         return [Check("LLM judge ran", "review", j.error)]
     cited = j.cited_claims
     contradicted = [c["claim"] for c in j.claims if c["verdict"] == "contradicted"]
-    misattributed = [c["claim"] for c in cited if c["misattributed"] or c["verdict"] == "not_in_sources"]
+    # A cited claim the excerpts don't contain is a misattribution, unless the answer
+    # labels it as general knowledge (e.g. the corrected fact when it flags a source error).
+    misattributed = [c["claim"] for c in cited
+                     if c["misattributed"] or (c["verdict"] == "not_in_sources"
+                                               and not c["labelled_general_knowledge"])]
     partial = [c["claim"] for c in cited if c["verdict"] == "partially_supported"]
     unlabelled = [c["claim"] for c in j.claims
                   if not c["cited"] and c["verdict"] == "not_in_sources" and not c["labelled_general_knowledge"]]

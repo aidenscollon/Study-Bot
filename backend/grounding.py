@@ -29,7 +29,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Literal, Optional
 
-DEFAULT_LOW_RELEVANCE = 0.6
+# calibrated for gemini-embedding-001 with evaluation/retrieval_eval.py
+DEFAULT_LOW_RELEVANCE = 0.64
 
 Status = Literal["grounded", "weak_retrieval", "uncited", "invalid_citations"]
 
