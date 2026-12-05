@@ -140,6 +140,7 @@ ENDPOINTS = [
     ("POST", "/conversations/{cid}/messages", {"content": "hi"}),
     ("GET", "/profiles/{pid}/documents", None),
     ("DELETE", "/documents/{did}", None),
+    ("GET", "/profiles/{pid}/system-prompt", None),
 ]
 
 

@@ -311,3 +311,33 @@ def test_cut_off_reply_is_a_502_and_nothing_is_saved(client, conversation, fake_
     api.dependency_overrides[get_llm] = lambda: fake_llm
     reply = send(client, conversation, "Make me a study plan for this week").json()["assistant_message"]
     assert reply["schedule_version"] == 1
+
+
+# --- system prompt (for the front end's prompt inspector) ----------------------------------
+
+@pytest.mark.parametrize("route, template, marker", [
+    ("schedule", "system_prompt.md", "SCHEDULING RULES"),
+    ("course_question", "tutor_system_prompt.md", "USING COURSE MATERIALS"),
+    ("study_advice", "advice_system_prompt.md", "study coach"),
+])
+def test_system_prompt_for_each_route(client, profile, route, template, marker):
+    client.post(f"/profiles/{profile['profile_id']}/meetings", json=[MEETING])
+    r = client.get(f"/profiles/{profile['profile_id']}/system-prompt", params={"route": route})
+    assert r.status_code == 200
+    body = r.json()
+    assert (body["route"], body["template"]) == (route, template)
+    assert marker in body["prompt"]
+    assert "Major: data science" in body["prompt"]  # built from this student's profile
+    assert "{{" not in body["prompt"]                # every placeholder filled in
+
+
+def test_system_prompt_matches_what_chat_sends(client, profile, conversation, fake_llm):
+    send(client, conversation, "Make me a study plan for this week")
+    sent_system_prompt, _ = fake_llm.calls[0]
+    shown = client.get(f"/profiles/{profile['profile_id']}/system-prompt", params={"route": "schedule"}).json()
+    assert shown["prompt"] == sent_system_prompt
+
+
+def test_system_prompt_rejects_unknown_routes(client, profile):
+    r = client.get(f"/profiles/{profile['profile_id']}/system-prompt", params={"route": "weather"})
+    assert r.status_code == 422

@@ -15,7 +15,7 @@ from database import get_db
 from knowledge_base import KnowledgeBase, get_knowledge_base
 from llm import LLMClient, LLMError, get_llm
 from models import ConversationModel, ProfileModel
-from routing import RequestRouter, get_router
+from routing import RequestRouter, Route, get_router
 from schemas import (
     Conversation,
     ConversationCreate,
@@ -23,6 +23,7 @@ from schemas import (
     ConversationUpdate,
     MessageCreate,
     TurnResponse,
+    SystemPrompt,
 )
 
 log = logging.getLogger(__name__)
@@ -124,3 +125,16 @@ def send_message(conversation_id: int,
         log.warning("LLM call failed for conversation %s: %r", conversation_id, e)
         raise HTTPException(e.status_code, e.user_message)
     return TurnResponse(user_message=turn.user_message, assistant_message=turn.assistant_message)
+
+
+@router.get("/profiles/{profile_id}/system-prompt",
+            response_model=SystemPrompt)
+def get_system_prompt(route: Route, profile: ProfileModel = Depends(require_own_profile)):
+    """The system prompt for a route (schedule, course_question or study_advice), built
+    from the student's profile and classes as they are now, exactly as chat.py builds it.
+
+    System prompts are rebuilt on every message rather than stored, so a message sent
+    before the profile was last edited used a version with the older values. Used by the
+    front end's prompt inspector (and handy for the report)."""
+    return SystemPrompt(route=route, template=chat.SYSTEM_PROMPTS[route],
+                        prompt=chat.system_prompt_for(route, profile, profile.meetings))

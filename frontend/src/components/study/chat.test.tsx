@@ -106,9 +106,9 @@ describe('sending', () => {
     // the schedule, laid out as a calendar + session list
     const schedule = await screen.findByRole('region', { name: 'Weekly schedule, version 1' })
     expect(within(schedule).getByRole('cell', { name: '18:00–19:30' })).toBeInTheDocument()
-    expect(screen.getByText('Evenings are open.')).toBeInTheDocument() // the Assessment text
+    expect(await screen.findByText('Evenings are open.')).toBeInTheDocument() // the Assessment text (loads lazily)
     expect(screen.getByText('Schedule v1')).toBeInTheDocument()
-    expect(screen.queryByText(/Thinking/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Thinking…/)).not.toBeInTheDocument()
   })
 
   it('renders math with KaTeX', async () => {
@@ -328,5 +328,71 @@ describe('sources when nothing is cited', () => {
     const sourcesBox = await screen.findByRole('group', { name: 'Sources' })
     expect(sourcesBox).not.toHaveAttribute('open')
     expect(sourcesBox).toHaveTextContent('1 excerpt was given to the assistant; none were cited')
+  })
+})
+
+describe('how this answer was made', () => {
+  const question = () => [
+    message({ content: 'why is lora cheap?', route: 'course_question', router: 'langchain',
+      search_query: 'LoRA low-rank adaptation parameter cost', prompt: 'Question: why is lora cheap?\n\nExcerpts: ...' }),
+    message({ role: 'assistant', content: 'Because the update is low rank [Source 1].', model: 'gemini-2.5-flash',
+      input_tokens: 1200, output_tokens: 300, thinking_tokens: 500,
+      grounding: { status: 'grounded', note: '', cited: [1], invalid_citations: [], top_relevance: 0.81, threshold: 0.64 },
+      sources: [{ n: 1, document_id: 3, filename: 'lora_notes.md', course_code: 'CIS 4626', page: null,
+        relevance: 0.81, snippet: 'LoRA freezes the weights.' }] }),
+  ]
+
+  it('traces routing, retrieval, the prompt sent and the tokens used', async () => {
+    const user = userEvent.setup()
+    mockApi(base(question()))
+    renderApp()
+    await user.click(await screen.findByText('How this answer was made'))
+    const trace = document.querySelector('.trace') as HTMLElement
+    expect(trace).toHaveTextContent('Course question, decided by LangChain router')
+    expect(trace).toHaveTextContent('Searched your materials for LoRA low-rank adaptation parameter cost')
+    expect(trace).toHaveTextContent('rewritten from your message by the router')
+    expect(trace).toHaveTextContent('1 excerpt given to the model, best relevance 0.81')
+    expect(trace).toHaveTextContent('gemini-2.5-flash')
+    expect(trace).toHaveTextContent('grounded: cites only real sources')
+
+    const tokens = within(trace).getByRole('table', { name: 'Tokens' })
+    expect(within(tokens).getByRole('row', { name: 'Thinking 500' })).toBeInTheDocument()
+    expect(within(tokens).getByRole('row', { name: 'Total 2,000' })).toBeInTheDocument()
+
+    await user.click(within(trace).getByText(/^User prompt/))
+    expect(within(trace).getByText(/Excerpts: \.\.\./)).toBeVisible()
+  })
+
+  it('fetches the system prompt only when it is opened', async () => {
+    const user = userEvent.setup()
+    const { calls } = mockApi({
+      ...base(question()),
+      'GET /profiles/1/system-prompt?route=course_question': { status: 200,
+        body: { route: 'course_question', template: 'tutor.md', prompt: 'You are a patient tutor for a data science major.' } },
+    })
+    renderApp()
+    await user.click(await screen.findByText('How this answer was made'))
+    const key = 'GET /profiles/1/system-prompt?route=course_question'
+    expect(calls.some((c) => c.key === key)).toBe(false)
+
+    await user.click(screen.getByText(/^System prompt/))
+    expect(await screen.findByText('You are a patient tutor for a data science major.')).toBeInTheDocument()
+    expect(screen.getByText(/^System prompt/)).toHaveTextContent('tutor.md')
+    expect(screen.getByText(/rebuilt for every message/)).toBeInTheDocument()
+    expect(calls.filter((c) => c.key === key)).toHaveLength(1)
+  })
+
+  it('omits retrieval for routes that do not search, and says when the query was not rewritten', async () => {
+    const user = userEvent.setup()
+    mockApi(base([
+      message({ content: 'how should I study?', route: 'study_advice', router: 'keyword', prompt: 'how should I study?' }),
+      message({ role: 'assistant', content: 'Space it out.' }),
+    ]))
+    renderApp()
+    await user.click(await screen.findByText('How this answer was made'))
+    const trace = document.querySelector('.trace') as HTMLElement
+    expect(trace).toHaveTextContent('Study advice, decided by keyword rules (no AI call)')
+    expect(trace).not.toHaveTextContent('Retrieval')
+    expect(within(trace).getByRole('row', { name: 'Total –' })).toBeInTheDocument()
   })
 })

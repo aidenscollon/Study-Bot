@@ -1903,3 +1903,168 @@ a {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+
+/* ---- prompt inspector ("How this answer was made") ---------------------------------------------- */
+
+.inspector {
+  margin-top: var(--space-4);
+}
+
+.inspector > summary,
+.prompt-box > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+
+.inspector > summary::-webkit-details-marker,
+.prompt-box > summary::-webkit-details-marker {
+  display: none;
+}
+
+.inspector > summary {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.inspector > summary:hover {
+  color: var(--text);
+}
+
+/* The same turning square as the sources list. */
+.inspector > summary::before,
+.prompt-box > summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid var(--text-muted);
+  border-bottom: 1.5px solid var(--text-muted);
+  transform: rotate(-45deg);
+  align-self: center;
+  flex: none;
+}
+
+.inspector[open] > summary::before,
+.prompt-box[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+/* Numbered pipeline steps: a label column and a rule down the left, like a trace. */
+.trace {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  border-left: 1px solid var(--rule);
+  counter-reset: trace;
+  font-size: 0.88rem;
+}
+
+.trace > li {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-2) 0 var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--rule);
+  counter-increment: trace;
+}
+
+.trace > li:last-child {
+  border-bottom: 0;
+}
+
+.trace p {
+  margin: 0;
+}
+
+.trace p + p {
+  margin-top: var(--space-1);
+}
+
+.trace-step {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding-top: 0.15em;
+}
+
+.trace-step::before {
+  content: counter(trace) '  ';
+  font-family: var(--font-mono);
+  color: var(--accent);
+  white-space: pre;
+}
+
+.trace-prompts {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.prompt-box > summary {
+  font-weight: 500;
+}
+
+.prompt-box pre {
+  margin: var(--space-2) 0 0;
+  max-height: 24rem;
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.prompt-note {
+  margin: var(--space-2) 0 0;
+  font-size: 0.8rem;
+}
+
+.token-table {
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.token-table th,
+.token-table td {
+  padding: 2px 0;
+  border: 0;
+  text-align: left;
+  font-weight: 400;
+}
+
+.token-table th {
+  padding-right: var(--space-5);
+  color: var(--text-muted);
+}
+
+.token-table td {
+  text-align: right;
+}
+
+.token-total th,
+.token-total td {
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .trace > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}

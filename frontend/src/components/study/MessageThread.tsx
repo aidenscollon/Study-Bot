@@ -3,6 +3,7 @@ import type { Message } from '../../api/types'
 import { formatWhen } from '../../lib/format'
 import { splitWhatChanged } from '../../lib/reply'
 import { parseScheduleReply } from '../../lib/schedule'
+import { Inspector } from './Inspector'
 import type { Citations } from './Markdown'
 import { ScheduleView, type ScheduleContext } from './ScheduleView'
 import { GroundingNote, SourcesList } from './Sources'
@@ -46,7 +47,7 @@ export function MessageThread({ messages, pending, scheduleContext, onRetry, onE
   }
   return (
     <ol className="thread" aria-label="Messages">
-      {messages.map((m) => (
+      {messages.map((m, i) => (
         <li key={m.message_id} className={`message message-${m.role}`}>
           <MessageMeta author={m.role === 'user' ? 'You' : 'Study Bot'} at={m.created_at}>
             {m.schedule_version !== null && <span className="tag">Schedule v{m.schedule_version}</span>}
@@ -54,7 +55,10 @@ export function MessageThread({ messages, pending, scheduleContext, onRetry, onE
           {m.role === 'user' ? (
             <div className="message-body">{m.content}</div>
           ) : (
-            <AssistantBody message={m} scheduleContext={scheduleContext} />
+            <>
+              <AssistantBody message={m} scheduleContext={scheduleContext} />
+              <Inspector request={messages[i - 1]?.role === 'user' ? messages[i - 1] : undefined} reply={m} />
+            </>
           )}
         </li>
       ))}

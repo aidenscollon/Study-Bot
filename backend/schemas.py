@@ -323,3 +323,10 @@ class Document(BaseModel):
 
 
 Token.model_rebuild()
+
+
+class SystemPrompt(BaseModel):
+    """The system prompt a route uses, built from the profile as it is now."""
+    route: Route
+    template: str = Field(..., description="The prompts/*.md file it is built from")
+    prompt: str
