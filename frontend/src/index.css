@@ -961,6 +961,16 @@ a {
   font-family: var(--font-mono);
   font-size: 0.65rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Phones: wider day columns (the calendar scrolls sideways) so blocks stay readable. */
+@media (max-width: 720px) {
+  .week-grid {
+    min-width: 700px;
+  }
 }
 
 .week-legend {
@@ -1596,4 +1606,82 @@ a {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent);
+}
+
+/* ---- schedule replies: calendar + session list ------------------------------------------------ */
+
+.schedule {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.schedule-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--rule);
+}
+
+.schedule-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.schedule-total {
+  color: var(--text-muted);
+}
+
+/* Study sessions: the point of a schedule, so solid ink-blue blocks. */
+.week-block-session {
+  z-index: 1;
+  background: var(--accent);
+  border-left-color: var(--accent-hover);
+  color: var(--accent-text);
+}
+
+.week-block-session .week-block-time {
+  color: var(--accent-text);
+  opacity: 0.8;
+}
+
+/* In a schedule, classes are context: drawn quietly in grey. */
+.week-emphasis-session .week-block-class {
+  background: var(--surface-2);
+  border-left-color: var(--rule-strong);
+}
+
+.week-emphasis-session .week-block-class .week-block-code {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.legend-session {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.week-emphasis-session .legend-class {
+  background: var(--surface-2);
+  border-left: 3px solid var(--rule-strong);
+}
+
+.session-list {
+  font-size: 0.88rem;
+}
+
+.session-list th,
+.session-list td:nth-child(-n + 3) {
+  white-space: nowrap;
+}
+
+.session-list th:nth-child(3),
+.session-list td:nth-child(3) {
+  text-align: right;
+  padding-right: var(--space-4);
 }

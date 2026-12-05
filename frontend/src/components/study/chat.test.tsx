@@ -103,9 +103,10 @@ describe('sending', () => {
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled()
 
     release()
-    expect(await screen.findByRole('table')).toBeInTheDocument() // the schedule, rendered as a table
-    expect(screen.getByRole('cell', { name: '18:00' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Weekly Schedule' })).toBeInTheDocument()
+    // the schedule, laid out as a calendar + session list
+    const schedule = await screen.findByRole('region', { name: 'Weekly schedule, version 1' })
+    expect(within(schedule).getByRole('cell', { name: '18:00–19:30' })).toBeInTheDocument()
+    expect(screen.getByText('Evenings are open.')).toBeInTheDocument() // the Assessment text
     expect(screen.getByText('Schedule v1')).toBeInTheDocument()
     expect(screen.queryByText(/Thinking/)).not.toBeInTheDocument()
   })
@@ -193,5 +194,64 @@ describe('when sending fails', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit message' }))
     expect(box()).toHaveValue('Plan my whole semester')
     expect(screen.queryByText(/cut off/)).not.toBeInTheDocument()
+  })
+})
+
+describe('schedule replies', () => {
+  const PLAN = `## Assessment
+You have time in the evenings.
+
+## Weekly Schedule
+
+| Day | Start | End | Minutes | Focus |
+| --- | --- | --- | --- | --- |
+| Mon | 18:00 | 19:30 | 90 | CIS 4626: retrieval practice on attention |
+| Wed | 19:00 | 20:00 | 60 | MATH 3080: problem set |
+
+Total: 2 h 30 min across 2 sessions.
+
+## Rationale
+- Evenings match your preference.
+
+## Risk to Watch
+Tiredness after class.`
+
+  it('shows a calendar with sessions and your classes, then the list, then the text', async () => {
+    const user = userEvent.setup()
+    const tue = { meeting_id: 1, profile_id: 1, course_code: 'CIS 4626', course_name: 'Deep Learning',
+      meeting_day: 'Tue' as const, start_time: '12:30', end_time: '13:45' }
+    mockApi({
+      ...base(),
+      'GET /profiles/1/meetings': { status: 200, body: [tue] },
+      'POST /conversations/5/messages': { status: 201,
+        body: turn('Plan my week', PLAN, { is_schedule: true, schedule_version: 1 }) },
+    })
+    const { container } = renderApp()
+    await user.type(await screen.findByLabelText('Your message'), 'Plan my week{Enter}')
+
+    const schedule = await screen.findByRole('region', { name: 'Weekly schedule, version 1' })
+    expect(schedule).toHaveTextContent('2 h 30 min across 2 sessions')
+    expect(container.querySelectorAll('.week-block-session')).toHaveLength(2)
+    expect(container.querySelectorAll('.week-block-class')).toHaveLength(1)
+    const rows = within(schedule).getAllByRole('row').slice(1)
+    expect(rows.map((r) => r.textContent)).toEqual([
+      'Mon18:00–19:3090CIS 4626: retrieval practice on attention',
+      'Wed19:00–20:0060MATH 3080: problem set',
+    ])
+    // the model's text comes after the schedule, without the raw table
+    const assessment = screen.getByText('You have time in the evenings.')
+    expect(schedule.compareDocumentPosition(assessment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('Tiredness after class.')).toBeInTheDocument()
+    expect(screen.queryByText(/\| Day \|/)).not.toBeInTheDocument()
+  })
+
+  it('falls back to the reply as written when its table can’t be read', async () => {
+    const user = userEvent.setup()
+    mockApi({ ...base(), 'POST /conversations/5/messages': { status: 201,
+      body: turn('Plan my week', '## Weekly Schedule\nMonday evening, then Wednesday.', { is_schedule: true, schedule_version: 1 }) } })
+    renderApp()
+    await user.type(await screen.findByLabelText('Your message'), 'Plan my week{Enter}')
+    expect(await screen.findByText('Monday evening, then Wednesday.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /Weekly schedule/ })).not.toBeInTheDocument()
   })
 })

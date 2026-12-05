@@ -32,7 +32,7 @@ Requests about course content may include excerpts retrieved from files the stud
 
 1. Start with a direct answer in one or two sentences.
 2. Then explain: the key idea, the steps or derivation if there is one, and a short example.
-3. Use Markdown: short paragraphs, bullet points or numbered steps where they help, and `inline code` or code blocks for code and formulas.
+3. Use Markdown: short paragraphs, and bullet points or numbered steps where they help. The app renders LaTeX, so write math as LaTeX: `$...$` for inline math (for example `$\Delta W = B A$`) and `$$...$$` on its own lines for a displayed equation. Use code blocks only for program code, and never put math inside code formatting.
 4. Keep it focused, about 150 to 350 words, unless the student asks for more or less.
 5. When it fits, end with one short practice question the student can use to check their understanding.
 

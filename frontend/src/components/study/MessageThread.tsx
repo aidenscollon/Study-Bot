@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import type { Message } from '../../api/types'
 import { formatWhen } from '../../lib/format'
 import { splitWhatChanged } from '../../lib/reply'
+import { parseScheduleReply } from '../../lib/schedule'
+import { ScheduleView, type ScheduleContext } from './ScheduleView'
 
 // The Markdown + KaTeX code is large, so it is loaded the first time a reply is shown,
 // not with the rest of the app: the login and profile pages stay light.
@@ -26,12 +28,13 @@ export interface PendingTurn {
 interface Props {
   messages: Message[]
   pending: PendingTurn | null
+  scheduleContext: ScheduleContext
   onRetry: () => void
   onEdit: () => void
 }
 
 /** The conversation as a transcript, oldest first, plus the turn being sent. */
-export function MessageThread({ messages, pending, onRetry, onEdit }: Props) {
+export function MessageThread({ messages, pending, scheduleContext, onRetry, onEdit }: Props) {
   if (!messages.length && !pending) {
     return (
       <p className="thread-empty muted">
@@ -46,7 +49,11 @@ export function MessageThread({ messages, pending, onRetry, onEdit }: Props) {
           <MessageMeta author={m.role === 'user' ? 'You' : 'Study Bot'} at={m.created_at}>
             {m.schedule_version !== null && <span className="tag">Schedule v{m.schedule_version}</span>}
           </MessageMeta>
-          {m.role === 'user' ? <div className="message-body">{m.content}</div> : <AssistantBody content={m.content} />}
+          {m.role === 'user' ? (
+            <div className="message-body">{m.content}</div>
+          ) : (
+            <AssistantBody message={m} scheduleContext={scheduleContext} />
+          )}
         </li>
       ))}
       {pending && (
@@ -90,9 +97,14 @@ function MessageMeta({ author, at, children }: { author: string; at?: string; ch
   )
 }
 
-/** Replies are Markdown; a schedule refinement's "What changed" line is shown as a summary. */
-function AssistantBody({ content }: { content: string }) {
-  const { changes, body } = splitWhatChanged(content)
+/**
+ * Replies are Markdown. A schedule reply is laid out as: what changed (refinements),
+ * the schedule as a calendar and session list, then the model's text (Assessment,
+ * Rationale, Risk to Watch). If its table can't be read, it is shown as written.
+ */
+function AssistantBody({ message, scheduleContext }: { message: Message; scheduleContext: ScheduleContext }) {
+  const { changes, body } = splitWhatChanged(message.content)
+  const schedule = message.is_schedule ? parseScheduleReply(body) : null
   return (
     <div className="message-body message-body-md">
       {changes && (
@@ -101,7 +113,19 @@ function AssistantBody({ content }: { content: string }) {
           <Rendered>{changes}</Rendered>
         </div>
       )}
-      <Rendered>{body}</Rendered>
+      {schedule ? (
+        <>
+          <ScheduleView
+            sessions={schedule.sessions}
+            total={schedule.total}
+            version={message.schedule_version}
+            context={scheduleContext}
+          />
+          <Rendered>{schedule.text}</Rendered>
+        </>
+      ) : (
+        <Rendered>{body}</Rendered>
+      )}
     </div>
   )
 }

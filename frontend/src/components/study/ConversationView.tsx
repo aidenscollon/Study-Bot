@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../api/client'
 import { deleteConversation, getConversation, renameConversation, sendMessage } from '../../api/conversations'
+import { listMeetings } from '../../api/profile'
+import { useAuth } from '../../auth/useAuth'
 import type { Conversation, ConversationDetail } from '../../api/types'
 import { formatFull, UNTITLED } from '../../lib/format'
 import { Composer } from './Composer'
 import { MessageThread, type PendingTurn } from './MessageThread'
+import type { ScheduleContext } from './ScheduleView'
 
 type Load =
   | { status: 'loading' }
@@ -25,6 +28,24 @@ export function ConversationView({ conversationId, onChanged, onDeleted }: Props
   const [pending, setPending] = useState<PendingTurn | null>(null)
   const end = useRef<HTMLDivElement>(null)
   const inFlight = useRef<AbortController | null>(null)
+  const { state: auth } = useAuth()
+  const profile = auth.status === 'authenticated' ? auth.profile : null
+  const [meetings, setMeetings] = useState<ScheduleContext['meetings']>([])
+
+  // The student's classes, drawn faintly behind schedules for context. Optional: if
+  // they can't be loaded, schedules are simply drawn without them.
+  const profileId = profile?.profile_id
+  useEffect(() => {
+    if (profileId === undefined) return
+    let cancelled = false
+    listMeetings(profileId)
+      .then((m) => !cancelled && setMeetings(m))
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [profileId])
+  const scheduleContext: ScheduleContext = { meetings, preferredTime: profile?.preferred_time ?? null }
 
   // Leaving the conversation mid-send: stop waiting. The server still finishes and
   // saves the reply, so it is there when the conversation is opened again.
@@ -119,6 +140,7 @@ export function ConversationView({ conversationId, onChanged, onDeleted }: Props
       <MessageThread
         messages={conversation.messages}
         pending={pending}
+        scheduleContext={scheduleContext}
         onRetry={() => pending && void send(pending.text)}
         onEdit={() => {
           if (!pending) return

@@ -38,7 +38,12 @@ export function preferredWindow(time: PreferredTime): [number, number] {
  * as a day.
  */
 export function gridHours(meetings: CourseMeeting[], window: [number, number]): [number, number] {
-  const starts = [8 * 60, window[0], ...meetings.map((m) => toMinutes(m.start_time))]
-  const ends = [18 * 60, window[1], ...meetings.map((m) => toMinutes(m.end_time))]
-  return [Math.floor(Math.min(...starts) / 60), Math.ceil(Math.max(...ends) / 60)]
+  return gridHoursFor(meetings.map((m) => ({ start: m.start_time, end: m.end_time })), window)
+}
+
+/** Same, for anything with "HH:MM" start and end times (classes, study sessions). */
+export function gridHoursFor(spans: { start: string; end: string }[], window?: [number, number]): [number, number] {
+  const starts = [8 * 60, ...(window ? [window[0]] : []), ...spans.map((s) => toMinutes(s.start))]
+  const ends = [18 * 60, ...(window ? [window[1]] : []), ...spans.map((s) => toMinutes(s.end))]
+  return [Math.floor(Math.min(...starts) / 60), Math.min(24, Math.ceil(Math.max(...ends) / 60))]
 }
