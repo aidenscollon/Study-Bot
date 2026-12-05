@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../api/client'
-import { deleteConversation, getConversation, renameConversation } from '../../api/conversations'
+import { deleteConversation, getConversation, renameConversation, sendMessage } from '../../api/conversations'
 import type { Conversation, ConversationDetail } from '../../api/types'
 import { formatFull, UNTITLED } from '../../lib/format'
-import { MessageThread } from './MessageThread'
+import { Composer } from './Composer'
+import { MessageThread, type PendingTurn } from './MessageThread'
 
 type Load =
   | { status: 'loading' }
@@ -17,9 +18,59 @@ interface Props {
   onDeleted: (id: number) => void
 }
 
-/** One conversation: its title (rename / delete) and its messages. */
+/** One conversation: its title (rename / delete), its messages, and the request box. */
 export function ConversationView({ conversationId, onChanged, onDeleted }: Props) {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
+  const [draft, setDraft] = useState('')
+  const [pending, setPending] = useState<PendingTurn | null>(null)
+  const end = useRef<HTMLDivElement>(null)
+  const inFlight = useRef<AbortController | null>(null)
+
+  // Leaving the conversation mid-send: stop waiting. The server still finishes and
+  // saves the reply, so it is there when the conversation is opened again.
+  useEffect(() => () => inFlight.current?.abort(), [])
+
+  // Keep the newest message in view.
+  const messageCount = load.status === 'ready' ? load.conversation.messages.length : 0
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: 'end', behavior: 'smooth' })
+  }, [messageCount, pending?.status])
+
+  const send = useCallback(
+    async (text: string) => {
+      if (load.status !== 'ready') return
+      const conversation = load.conversation
+      setPending({ text, status: 'sending' })
+      setDraft('')
+      const controller = new AbortController()
+      inFlight.current = controller
+      try {
+        const turn = await sendMessage(conversation.conversation_id, text, controller.signal)
+        setLoad({
+          status: 'ready',
+          conversation: { ...conversation, messages: [...conversation.messages, turn.user_message, turn.assistant_message] },
+        })
+        setPending(null)
+        // The backend may have titled the conversation and moved it to the top: refresh it.
+        getConversation(conversation.conversation_id)
+          .then((fresh) => {
+            setLoad((l) => (l.status === 'ready' ? { status: 'ready', conversation: { ...l.conversation, title: fresh.title } } : l))
+            onChanged(fresh)
+          })
+          .catch(() => undefined)
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return
+        setPending({
+          text,
+          status: 'failed',
+          error: err instanceof ApiError ? err.message : 'The message could not be sent.',
+        })
+      } finally {
+        if (inFlight.current === controller) inFlight.current = null
+      }
+    },
+    [load, onChanged],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -65,7 +116,20 @@ export function ConversationView({ conversationId, onChanged, onDeleted }: Props
         }}
         onDeleted={() => onDeleted(conversation.conversation_id)}
       />
-      <MessageThread messages={conversation.messages} />
+      <MessageThread
+        messages={conversation.messages}
+        pending={pending}
+        onRetry={() => pending && void send(pending.text)}
+        onEdit={() => {
+          if (!pending) return
+          setDraft(pending.text)
+          setPending(null)
+        }}
+      />
+      <div ref={end} />
+      <div className="composer-dock">
+        <Composer value={draft} onChange={setDraft} onSend={() => void send(draft.trim())} busy={pending?.status === 'sending'} />
+      </div>
     </div>
   )
 }
