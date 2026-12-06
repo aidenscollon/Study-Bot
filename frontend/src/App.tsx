@@ -17,9 +17,12 @@ export default function App() {
   const backend = useBackendStatus()
   const { state, logout, retry } = useAuth()
   const route = useHashRoute()
+  // The Study page fits the window: the header stays put and the conversation list and
+  // the chat each scroll on their own. Other pages scroll normally under a sticky header.
+  const fitsWindow = state.status === 'authenticated' && route.view === 'study'
 
   return (
-    <div className="app">
+    <div className={`app${fitsWindow ? ' app-fit' : ''}`}>
       <header className="app-header">
         <div className="header-left">
           <h1 className="brand">Study Bot</h1>

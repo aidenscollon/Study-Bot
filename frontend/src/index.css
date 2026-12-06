@@ -122,6 +122,9 @@ code {
 }
 
 .app-header {
+  position: sticky; /* stays in reach on pages that scroll as a whole (profile) */
+  top: 0;
+  z-index: 10;
   height: var(--header-height);
   display: flex;
   align-items: center;
@@ -159,7 +162,11 @@ code {
   min-height: 0;
 }
 
+/* position: relative on both scroll areas: absolutely positioned pieces inside them (the
+   visually hidden table captions, for one) are placed and clipped here, instead of
+   against the page, where they would make the whole page scrollable again. */
 .sidebar {
+  position: relative;
   background: var(--surface);
   border-right: 1px solid var(--rule);
   padding: var(--space-6) var(--space-5);
@@ -167,6 +174,7 @@ code {
 }
 
 .main {
+  position: relative;
   min-width: 0;
   padding: var(--space-8) var(--space-8);
   overflow-y: auto;
@@ -174,6 +182,18 @@ code {
 
 .loading {
   padding: var(--space-8);
+}
+
+/* Study page: the app is exactly the window's height, so the page itself never scrolls.
+   The sidebar and the chat are separate scroll areas: scrolling a long conversation
+   leaves the header, New conversation and the list where they are. */
+.app-fit {
+  height: 100vh;
+  height: 100dvh; /* phones: the visible height, between the browser's toolbars */
+}
+
+.app-fit .app-body {
+  grid-template-rows: minmax(0, 1fr); /* the row is the space left, not the content's height */
 }
 
 /* Phones: sidebar above the main area instead of beside it. */
@@ -187,6 +207,9 @@ code {
   .app-body {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr; /* sidebar only as tall as its content */
+  }
+  .app-fit .app-body {
+    grid-template-rows: auto minmax(0, 1fr);
   }
   .sidebar {
     border-right: none;
@@ -1201,6 +1224,11 @@ a {
 .conversation {
   display: grid;
   gap: var(--space-6);
+}
+
+/* The scroll-to-newest marker after the composer takes no room of its own. */
+.scroll-end {
+  margin-top: calc(-1 * var(--space-6));
 }
 
 .conversation-head {

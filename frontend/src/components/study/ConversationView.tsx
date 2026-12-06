@@ -157,10 +157,12 @@ export function ConversationView({ conversationId, onChanged, onDeleted }: Props
           setPending(null)
         }}
       />
-      <div ref={end} />
       <div className="composer-dock">
         <Composer value={draft} onChange={setDraft} onSend={() => void send(draft.trim())} busy={pending?.status === 'sending'} />
       </div>
+      {/* After the composer, not before it: scrolling this into view goes all the way down,
+          so the newest message ends above the docked composer instead of behind it. */}
+      <div ref={end} className="scroll-end" />
     </div>
   )
 }
