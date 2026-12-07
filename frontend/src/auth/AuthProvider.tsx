@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import * as api from '../api/auth'
 import { getToken, onUnauthorized } from '../api/client'
 import { RETRY_MS } from '../hooks/useBackendStatus'
+import { navigate } from '../hooks/useHashRoute'
 import type { Profile, ProfileCreate } from '../api/types'
 import { AuthContext, type AuthState } from './context'
 
 export const SESSION_EXPIRED = 'Your session has expired. Please log in again.'
+export const ACCOUNT_DELETED = 'Your account and all of its data have been deleted.'
 
 /**
  * Holds who is logged in. On first load, a saved token is checked with GET /auth/me,
@@ -74,13 +76,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState({ status: 'anonymous', notice: null })
   }, [])
 
+  const deleteAccount = useCallback(async (profileId: number) => {
+    await api.deleteAccount(profileId) // throws (and keeps the session) if the server refuses
+    navigate('#/') // so the next login starts on the Study page, not this account's old view
+    setState({ status: 'anonymous', notice: ACCOUNT_DELETED })
+  }, [])
+
   const setProfile = useCallback((profile: Profile) => {
     setState({ status: 'authenticated', profile })
   }, [])
 
   const value = useMemo(
-    () => ({ state, login, signUp, logout, setProfile, retry }),
-    [state, login, signUp, logout, setProfile, retry],
+    () => ({ state, login, signUp, logout, deleteAccount, setProfile, retry }),
+    [state, login, signUp, logout, deleteAccount, setProfile, retry],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

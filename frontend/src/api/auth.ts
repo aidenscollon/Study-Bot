@@ -1,4 +1,4 @@
-// Sign-up, login and logout calls (backend/auth.py and POST /profiles).
+// Sign-up, login, logout and account deletion (backend/auth.py, POST and DELETE /profiles).
 import { request, setToken } from './client'
 import type { Profile, ProfileCreate, Token } from './types'
 
@@ -28,4 +28,14 @@ export async function logout(): Promise<void> {
   } finally {
     setToken(null)
   }
+}
+
+/**
+ * Permanently delete the account: profile, classes, exams, conversations and uploaded
+ * materials (with their chunks in the vector store). Its login tokens are deleted too,
+ * so the local token is forgotten once the server confirms.
+ */
+export async function deleteAccount(profileId: number): Promise<void> {
+  await request<void>(`/profiles/${profileId}`, { method: 'DELETE' })
+  setToken(null)
 }

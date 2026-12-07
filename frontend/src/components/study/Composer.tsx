@@ -49,40 +49,47 @@ export function Composer({ value, onChange, onSend, busy }: Props) {
   }
 
   return (
-    <form className="composer" onSubmit={submit}>
-      <label htmlFor="composer-input" className="visually-hidden">
-        Your message
-      </label>
-      <textarea
-        id="composer-input"
-        ref={box}
-        rows={2}
-        placeholder="Ask for a study plan, a change to it, or a question about your courses"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onKeyDown}
-        aria-describedby="composer-count composer-hint"
-        aria-invalid={over || undefined}
-      />
-      <div className="composer-bar">
-        <p id="composer-count" className={`composer-count${over ? ' danger' : ''}`} aria-live="polite">
-          <span className="num">
-            {chars.toLocaleString()} / {MAX_REQUEST_CHARS.toLocaleString()}
-          </span>{' '}
-          characters
-          <span className="composer-sep" aria-hidden="true">
-            ·
-          </span>
-          ≈ <span className="num">{estimateTokens(value).toLocaleString()}</span> tokens
-          {over && <span> · too long, please shorten it</span>}
-        </p>
-        <p id="composer-hint" className="composer-hint muted">
-          Enter to send · Shift+Enter for a new line
-        </p>
-        <button className="button button-primary" type="submit" disabled={!canSend}>
-          {busy ? 'Sending…' : 'Send'}
-        </button>
-      </div>
-    </form>
+    <>
+      <form className="composer" onSubmit={submit}>
+        <label htmlFor="composer-input" className="visually-hidden">
+          Your message
+        </label>
+        <textarea
+          id="composer-input"
+          ref={box}
+          rows={2}
+          placeholder="Ask for a study plan, a change to it, or a question about your courses"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
+          aria-describedby="composer-count composer-hint composer-privacy"
+          aria-invalid={over || undefined}
+        />
+        <div className="composer-bar">
+          <p id="composer-count" className={`composer-count${over ? ' danger' : ''}`} aria-live="polite">
+            <span className="num">
+              {chars.toLocaleString()} / {MAX_REQUEST_CHARS.toLocaleString()}
+            </span>{' '}
+            characters
+            <span className="composer-sep" aria-hidden="true">
+              ·
+            </span>
+            ≈ <span className="num">{estimateTokens(value).toLocaleString()}</span> tokens
+            {over && <span> · too long, please shorten it</span>}
+          </p>
+          <p id="composer-hint" className="composer-hint muted">
+            Enter to send · Shift+Enter for a new line
+          </p>
+          <button className="button button-primary" type="submit" disabled={!canSend}>
+            {busy ? 'Sending…' : 'Send'}
+          </button>
+        </div>
+      </form>
+      <p id="composer-privacy" className="composer-privacy muted">
+        Messages are saved to your account and sent to Google’s Gemini API to generate replies, so
+        don’t include personal details such as your full name, student ID, contact details or
+        health information.
+      </p>
+    </>
   )
 }

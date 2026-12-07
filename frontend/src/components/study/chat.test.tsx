@@ -47,6 +47,14 @@ beforeEach(() => {
 })
 
 describe('request box', () => {
+  it('warns that messages are saved and sent to Gemini, as part of the box’s description', async () => {
+    mockApi(base())
+    renderApp()
+    const box = await screen.findByLabelText('Your message')
+    expect(box).toHaveAccessibleDescription(/sent to Google’s Gemini API/)
+    expect(box).toHaveAccessibleDescription(/don’t include personal details/)
+  })
+
   it('counts characters against the limit and estimates tokens', async () => {
     const user = userEvent.setup()
     mockApi(base())

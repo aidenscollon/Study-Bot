@@ -300,6 +300,18 @@ code {
 }
 
 /* Text-style button for low-emphasis actions like "Log out". */
+/* Irreversible actions only (deleting the account). */
+.button-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--surface);
+}
+
+.button-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  filter: brightness(0.92);
+}
+
 .button-quiet {
   height: auto;
   padding: var(--space-1) 0;
@@ -536,6 +548,7 @@ code {
 
 .auth-panel {
   display: grid;
+  scroll-margin-top: calc(var(--header-height) + var(--space-4)); /* clear the sticky header */
   gap: var(--space-6);
   padding: var(--space-6) var(--space-8) var(--space-8);
   background: var(--surface);
@@ -753,6 +766,10 @@ a {
   border-left: 3px solid var(--accent);
   display: grid;
   gap: var(--space-4);
+}
+
+.inset-danger {
+  border-left-color: var(--danger);
 }
 
 .inset-title {
@@ -1393,6 +1410,13 @@ a {
 
 .composer-sep {
   margin: 0 var(--space-2);
+}
+
+/* Under the request box: what happens to messages, like the note on course-material uploads. */
+.composer-privacy {
+  margin: var(--space-2) 0 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
 }
 
 .composer-hint {

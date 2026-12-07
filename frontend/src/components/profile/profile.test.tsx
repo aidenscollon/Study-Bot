@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { setToken } from '../../api/client'
+import { getToken, setToken } from '../../api/client'
 import type { CourseMeeting, Exam } from '../../api/types'
 import { todayISO } from '../../profile/exams'
 import { mockApi, PROFILE } from '../../test/mockApi'
@@ -269,5 +269,52 @@ describe('exams', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText(/No exams yet/)).toBeInTheDocument()
     expect(calls.some((c) => c.key === 'DELETE /exams/9')).toBe(true)
+  })
+})
+
+describe('deleting the account', () => {
+  const withLists = { ...base, 'GET /profiles/1/meetings': { status: 200, body: [] } }
+
+  it('asks for the username, deletes everything, and returns to the login screen', async () => {
+    const user = userEvent.setup()
+    const { calls } = mockApi({ ...withLists, 'DELETE /profiles/1': { status: 204 } })
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: 'Delete account' }))
+
+    const confirm = screen.getByRole('button', { name: 'Delete my account' })
+    expect(confirm).toBeDisabled()
+    await user.type(screen.getByLabelText('Username'), 'aide')
+    expect(confirm).toBeDisabled() // only the exact username unlocks it
+    await user.type(screen.getByLabelText('Username'), 'n')
+    await user.click(confirm)
+
+    expect(await screen.findByText('Your account and all of its data have been deleted.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument()
+    expect(calls.some((c) => c.key === 'DELETE /profiles/1')).toBe(true)
+    expect(getToken()).toBeNull()
+    expect(window.location.hash).toBe('#/') // the next login starts on the Study page
+  })
+
+  it('keeps you logged in and says so when the delete fails', async () => {
+    const user = userEvent.setup()
+    mockApi({ ...withLists, 'DELETE /profiles/1': { status: 500, body: { detail: 'Database is locked' } } })
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: 'Delete account' }))
+    await user.type(screen.getByLabelText('Username'), 'aiden')
+    await user.click(screen.getByRole('button', { name: 'Delete my account' }))
+
+    expect(await screen.findByText('Database is locked')).toHaveAttribute('role', 'alert')
+    expect(getToken()).toBe('token-123')
+    expect(screen.getByRole('heading', { name: 'Delete account' })).toBeInTheDocument()
+  })
+
+  it('cancelling closes the confirmation without sending anything', async () => {
+    const user = userEvent.setup()
+    const { calls } = mockApi(withLists)
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: 'Delete account' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).not.toBeInTheDocument()
+    expect(calls.some((c) => c.key.startsWith('DELETE'))).toBe(false)
   })
 })

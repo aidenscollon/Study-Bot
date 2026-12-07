@@ -13,6 +13,8 @@ export interface AuthContextValue {
   /** Create the account, then log in with it. */
   signUp: (data: ProfileCreate) => Promise<void>
   logout: () => Promise<void>
+  /** Delete the account and everything in it, then show the login screen. */
+  deleteAccount: (profileId: number) => Promise<void>
   /** Replace the stored profile after it is edited (step 3). */
   setProfile: (profile: Profile) => void
   /** Check the saved token again (after 'unreachable'). */

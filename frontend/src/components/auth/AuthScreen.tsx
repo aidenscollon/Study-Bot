@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../auth/useAuth'
 import { LoginForm } from './LoginForm'
 import { SignUpForm } from './SignUpForm'
@@ -10,6 +10,13 @@ export function AuthScreen() {
   const { state } = useAuth()
   const [mode, setMode] = useState<Mode>('login')
   const notice = state.status === 'anonymous' ? state.notice : null
+  const panel = useRef<HTMLElement>(null)
+
+  // A notice (session expired, account deleted) can arrive while the old page was scrolled
+  // down; bring the panel that shows it into view.
+  useEffect(() => {
+    if (notice) panel.current?.scrollIntoView?.({ block: 'start' })
+  }, [notice])
 
   return (
     <div className="auth">
@@ -31,7 +38,11 @@ export function AuthScreen() {
         </ol>
       </section>
 
-      <section className="auth-panel" aria-label={mode === 'login' ? 'Log in' : 'Create account'}>
+      <section
+        ref={panel}
+        className="auth-panel"
+        aria-label={mode === 'login' ? 'Log in' : 'Create account'}
+      >
         <div className="tabs" role="tablist">
           <button
             role="tab"
