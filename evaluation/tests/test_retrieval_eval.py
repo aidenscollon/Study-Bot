@@ -11,7 +11,7 @@ import retrieval_eval as rev
 from knowledge_base import extract_pages, split_pages
 from retrieval_questions import ANSWERABLE, MATERIALS, UNANSWERABLE
 
-MATERIALS_DIR = Path(__file__).resolve().parents[1] / "materials"
+MATERIALS_DIR = Path(__file__).resolve().parents[2] / "data" / "sample_materials"
 
 
 def test_every_labelled_passage_exists_in_a_chunk_of_its_file():

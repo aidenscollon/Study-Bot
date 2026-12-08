@@ -36,11 +36,6 @@ from models import AuthSessionModel, ProfileModel
 from schemas import Profile, Token
 
 DEFAULT_TOKEN_TTL_HOURS = 168
-BCRYPT_MAX_BYTES = 72  # bcrypt ignores (v5: rejects) anything longer
-
-# Stored for profiles created outside the API (e.g. database.insert_profile in scripts):
-# not a valid bcrypt hash, so no password can ever match it. Such accounts cannot log in.
-UNUSABLE_PASSWORD = "!"
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
 

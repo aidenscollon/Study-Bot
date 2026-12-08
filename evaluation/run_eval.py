@@ -144,7 +144,7 @@ def run_scenario(client, sc: Scenario, delay: float, log, judge_client=None) -> 
                          "adding an exam"))
     uploads = []
     for filename, course in sc.materials:
-        data = (EVAL_DIR / "materials" / filename).read_bytes()
+        data = (ROOT / "data" / "sample_materials" / filename).read_bytes()
         uploads.append(_ok(client.post(f"/profiles/{pid}/documents", headers=headers,
                                        files={"file": (filename, data)}, data={"course_code": course}),
                            f"uploading {filename}"))

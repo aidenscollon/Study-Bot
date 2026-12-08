@@ -3,7 +3,7 @@
     python evaluation/retrieval_eval.py             # real Gemini embeddings (uses .env)
     python evaluation/retrieval_eval.py --offline   # fake embeddings: tests the script only
 
-Loads the notes in evaluation/materials into a fresh, temporary vector store using the
+Loads the notes in data/sample_materials into a fresh, temporary vector store using the
 app's own pipeline (knowledge_base.py: same chunking, embeddings and Chroma settings),
 then asks every labelled question in retrieval_questions.py and checks where the
 answering passage lands. Only embedding calls are made, so it is quick and cheap.
@@ -72,7 +72,7 @@ def build_kb(store_dir: Path, offline: bool):
     kb = KnowledgeBase(embeddings, store_dir)
     chunks = {}
     for doc_id, (filename, course) in enumerate(MATERIALS.items(), 1):
-        data = (EVAL_DIR / "materials" / filename).read_bytes()
+        data = (ROOT / "data" / "sample_materials" / filename).read_bytes()
         chunks[filename] = kb.add_document(profile_id=1, document_id=doc_id, filename=filename,
                                            course_code=course, pages=extract_pages(filename, data))
     return kb, chunks

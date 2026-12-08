@@ -149,8 +149,9 @@ prompt also asks the model to:
 ```
 Study-Bot/
 ├── backend/                     FastAPI API (Python)
-│   ├── main.py                  app setup; profile and class endpoints
-│   ├── auth.py                  sign-up, login tokens, ownership checks
+│   ├── main.py                  app setup: loads .env, CORS, error handling, mounts the routers
+│   ├── auth.py                  passwords, login tokens, ownership checks
+│   ├── profiles.py              sign-up, profile and class endpoints
 │   ├── conversations.py         conversation and message endpoints
 │   ├── documents.py             course-material upload / list / delete
 │   ├── exams.py                 exam endpoints
@@ -163,14 +164,17 @@ Study-Bot/
 │   ├── llm.py                   Gemini client, errors, retries
 │   ├── lc_gemini.py             LangChain wrappers for Gemini (chat + embeddings)
 │   ├── models.py, schemas.py, database.py   SQLite tables, API schemas, sessions
+│   ├── data/                    created on first run: SQLite database + Chroma store (git-ignored)
 │   └── tests/                   pytest suite
 ├── frontend/                    React + TypeScript (Vite); see frontend/README.md
-├── prompts/                     prompt templates (system, user, router, worked examples)
-├── evaluation/                  evaluation harness, scenarios, sample materials, results
-│   ├── materials/               sample notes for RAG tests and demos
+├── prompts/                     every prompt template (system, user, router, worked examples, judge)
+├── data/
+│   └── sample_materials/        sample course notes for RAG demos and the evaluation
+├── evaluation/                  evaluation harness, scenarios and tests
 │   └── results/                 evaluation runs (latest: 20261206-225757)
 ├── .env.example                 template for your .env (copy it; never commit .env)
 ├── requirements.txt             Python dependencies
+├── package.json                 runs the front end's npm scripts from the root
 └── pytest.ini                   test configuration
 ```
 
@@ -281,6 +285,9 @@ npm install
 cd ..
 ```
 
+Running `npm install` in the repository root does the same thing: the root `package.json`
+passes it on to `frontend/`.
+
 ### 5. Run it locally
 
 You need two terminals: one for the backend and one for the front end.
@@ -319,7 +326,7 @@ Open **http://localhost:5173** in your browser. The front end sends its requests
 2. **Fill in the Profile page.**
    - Add your class times and any upcoming exams.
    - Under **Course materials**, upload some notes (PDF, .txt or .md). Sample notes are in
-     `evaluation/materials/`.
+     `data/sample_materials/`.
 3. **Ask questions on the Study page.** Start a conversation and try, for example:
    - "Make me a study plan for this week." Then refine it: "Keep Friday completely free."
    - "Explain LoRA." (with `lora_notes.md` uploaded). Then: "Why is that cheaper than full

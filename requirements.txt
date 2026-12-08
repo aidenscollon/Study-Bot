@@ -5,6 +5,7 @@ sqlalchemy>=2.0
 pydantic>=2.7
 python-dotenv>=1.0
 python-multipart>=0.0.9
+bcrypt>=4.1
 google-genai>=1.30
 
 # RAG + LangChain router

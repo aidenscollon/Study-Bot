@@ -22,6 +22,8 @@ class ProfileModel(Base):
     preferred_time = Column(Integer, nullable=False)
     # bcrypt hash. Default "!" is never a valid hash, so a profile created without a
     # password (e.g. by a script via database.insert_profile) simply cannot log in.
+    # "!" is not a valid bcrypt hash, so no password matches it: a profile created outside
+    # the API (e.g. database.insert_profile in tests) cannot log in.
     password_hash = Column(String, nullable=False, default="!")
 
     meetings = relationship(

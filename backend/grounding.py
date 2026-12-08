@@ -17,7 +17,7 @@ already has (its text and the sources it was given):
 Checking that each cited *claim* is actually supported needs a second model call (an
 "LLM judge"); that runs in evaluation runs only (evaluation/judge.py), not live.
 
-RAG_LOW_RELEVANCE (.env, default 0.6) is the relevance below which retrieval counts as
+RAG_LOW_RELEVANCE (.env, default 0.64) is the relevance below which retrieval counts as
 weak. Relevance is cosine similarity (1.0 = same meaning). The right value depends on
 the embedding model: calibrate it with evaluation/retrieval_eval.py, which prints the
 score ranges for questions the notes do and do not answer.

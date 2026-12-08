@@ -7,7 +7,7 @@ reply against the excerpts: one extra Gemini call per course question, which is 
 runs in evaluation runs and not for every student message.
 
 The judge sees exactly the excerpts the tutor saw (taken from the stored user prompt),
-splits the reply into factual claims, and grades each (judge_prompt.md).
+splits the reply into factual claims, and grades each (prompts/judge_prompt.md).
 
 Configuration: JUDGE_MODEL (optional; defaults to GEMINI_MODEL). Temperature 0.
 """
@@ -21,7 +21,7 @@ from pathlib import Path
 
 from checks import Check
 
-JUDGE_PROMPT = Path(__file__).resolve().parent / "judge_prompt.md"
+JUDGE_PROMPT = Path(__file__).resolve().parents[1] / "prompts" / "judge_prompt.md"
 VERDICTS = ("supported", "partially_supported", "not_in_sources", "contradicted")
 
 _MATERIALS = re.compile(r"<course_materials>\s*(.*?)\s*</course_materials>", re.DOTALL)

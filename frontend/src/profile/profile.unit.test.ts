@@ -4,7 +4,7 @@ import { meetingChanges, meetingsFromValues } from './meetings'
 import { daysUntil, formatDay, sortExams, todayISO, whenLabel } from './exams'
 import { sessionLengthLabel } from './options'
 import { changedFields, draftFromProfile, profileFromDraft, validateProfileDraft } from './profileForm'
-import { gridHours, preferredWindow, sortMeetings, toMinutes } from './time'
+import { gridHoursFor, preferredWindow, sortMeetings, toMinutes } from './time'
 
 const meeting = (over: Partial<CourseMeeting> = {}): CourseMeeting => ({
   meeting_id: 1, profile_id: 1, course_code: 'CIS 4626', course_name: 'Deep Learning',
@@ -32,8 +32,8 @@ describe('time helpers', () => {
   })
 
   it('shows at least 08:00-18:00 and stretches to fit classes and the study window', () => {
-    expect(gridHours([], [720, 1020])).toEqual([8, 18])
-    expect(gridHours([meeting({ start_time: '07:30', end_time: '08:20' })], preferredWindow(4))).toEqual([7, 24])
+    expect(gridHoursFor([], [720, 1020])).toEqual([8, 18])
+    expect(gridHoursFor([{ start: '07:30', end: '08:20' }], preferredWindow(4))).toEqual([7, 24])
   })
 })
 

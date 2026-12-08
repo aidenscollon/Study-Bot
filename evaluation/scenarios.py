@@ -38,7 +38,7 @@ class Scenario:
     summary: str
     profile: dict
     meetings: list[dict] = field(default_factory=list)
-    materials: list[tuple[str, str]] = field(default_factory=list)  # (file in materials/, course code)
+    materials: list[tuple[str, str]] = field(default_factory=list)  # (file in data/sample_materials/, course code)
     # (course code, title, days from the day the evaluation runs), added to the profile
     exams: list[tuple[str, str, int]] = field(default_factory=list)
     turns: list[Turn] = field(default_factory=list)

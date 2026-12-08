@@ -37,11 +37,6 @@ export function preferredWindow(time: PreferredTime): [number, number] {
  * rounded out to whole hours, and at least 08:00–18:00 so an empty week still reads
  * as a day.
  */
-export function gridHours(meetings: CourseMeeting[], window: [number, number]): [number, number] {
-  return gridHoursFor(meetings.map((m) => ({ start: m.start_time, end: m.end_time })), window)
-}
-
-/** Same, for anything with "HH:MM" start and end times (classes, study sessions). */
 export function gridHoursFor(spans: { start: string; end: string }[], window?: [number, number]): [number, number] {
   const starts = [8 * 60, ...(window ? [window[0]] : []), ...spans.map((s) => toMinutes(s.start))]
   const ends = [18 * 60, ...(window ? [window[1]] : []), ...spans.map((s) => toMinutes(s.end))]

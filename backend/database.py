@@ -1,4 +1,4 @@
-"""SQLite access layer: engine/session setup plus a few dev helpers."""
+"""SQLite access layer: engine/session setup plus a few helpers used by the tests."""
 import os
 from pathlib import Path
 from typing import Iterator
@@ -34,10 +34,6 @@ class Database():
         )
 
         self.init_db()
-
-    # def init_db(self) -> None:
-    #     """Create tables that don't exist yet (never alters existing ones)."""
-    #     Base.metadata.create_all(bind=self.engine)
 
     def init_db(self):
         Base.metadata.create_all(bind=self.engine)  # creates missing tables (e.g. exams)
@@ -80,36 +76,10 @@ class Database():
             )
             session.commit()
 
-    def display_all_profiles(self):
-        with self.get_session() as session: 
-            profiles = session.query(ProfileModel).all() 
-            for p in profiles: 
-                print((
-                    p.profile_id, p.username, p.major,
-                    p.year, p.study_hours_week,
-                    p.max_session_minutes, p.session_length, p.preferred_time
-                ))
-
-    def display_all_meetings(self):
-        with self.get_session() as session: 
-            meetings = session.query(CourseMeetingModel).all() 
-            for m in meetings:
-                print((
-                    m.meeting_id, m.profile_id, m.course_code,
-                    m.course_name, m.meeting_day, m.start_time, m.end_time
-                ))
-
     def _clear_profile_database(self):
         with self.get_session() as session: 
             session.query(ProfileModel).delete() 
             session.execute(text("DELETE FROM sqlite_sequence WHERE name='profiles';"))
-            session.commit() 
-
-    def _clear_meetings_database(self):
-        with self.get_session() as session:
-            session.query(CourseMeetingModel).delete() 
-            session.commit() 
-            session.execute(text("DELETE FROM sqlite_sequence WHERE name='course_meetings';"))
             session.commit() 
 
 db = Database()
