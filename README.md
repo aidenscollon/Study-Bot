@@ -1,207 +1,254 @@
-**Name:** Aiden Scollon
-**Course:** CIS 4626 - Introduction to Deep Learning and LLMs
-**Domain:** Academic Tutoring and Study Schedule Planning
-
 # Study Bot
 
-An AI powered application aiming to help college students
-plan their weekly schedule and get answers to difficult
-questions they have about course material.
+An AI study assistant for college students. Study Bot builds weekly study schedules around a
+student's classes and exams, answers questions about course topics using the student's own
+uploaded notes (with citations), and gives general study advice. Students can keep refining
+a schedule or an answer in the same conversation.
 
-With Study Bot, students can:
+| | |
+| --- | --- |
+| **Team members** | Aiden Scollon |
+| **Course** | CIS 4626 - Introduction to Deep Learning and LLMs |
+| **Domain** | Academic tutoring and study schedule planning |
+| **Stack** | React + TypeScript (Vite), FastAPI, LangChain, Google Gemini, Chroma, SQLite |
 
-- Build a study schedule around their class meeting commitments and preferred study habits
-- Get answers to questions they have about course topics using real, uploaded course materials
-- Refine their schedules and iterate upon model responses
-- Get general study advice and tips
+**Contents:** [Features](#features) ·
+[Architecture](#architecture) ·
+[Project structure](#project-structure) ·
+[Setup](#setup) ·
+[Tests and evaluation](#tests-and-evaluation) ·
+[Privacy and safeguards](#privacy-and-safeguards)
+
+## Features
+
+- **Weekly study schedules.** Built from the student's profile: class times, upcoming exams,
+  weekly study hours, session length and preferred time of day.
+- **Course Q&A from uploaded notes (RAG).** The student uploads PDF, .txt or .md files.
+  Answers are based on the most relevant excerpts and cite them as `[Source N]`.
+- **Study advice.** General tips on focus, procrastination, exam preparation and so on.
+- **Iterative refinement.** Follow-ups such as "keep Friday free" change the latest schedule.
+  Each new version is numbered and starts with a "What changed" summary.
+- **Transparency.** Under every reply, "How this answer was made" shows:
+  - the route;
+  - the search query;
+  - the exact system and user prompts;
+  - token counts.
 
 ## Architecture
 
 ```mermaid
-flowchart TD
-    UI["<b>User interface</b> (React + TypeScript)<br/>Profile page | Request box | Reply with schedule calendar, sources, prompt inspector"]
-    API["<b>FastAPI backend</b><br/>auth, profiles, classes, conversations, documents"]
-    ROUTE["<b>LangChain router</b> (LCEL chain)<br/>schedule | course_question | study_advice<br/>keyword rules as fallback"]
-    RAG["<b>RAG</b> (course questions only)<br/>MMR search of this student's chunks in Chroma"]
-    PROMPT["<b>Prompt engineering layer</b><br/>system prompt: role + profile (+ class times)<br/>user prompt: request + relevant fields + format rules + excerpts"]
-    LLM["<b>LLM call</b><br/>Google Gemini via google-genai"]
-    OUT["<b>Output</b><br/>citation check, schedule versioning, saved to SQLite"]
-    DB[("SQLite<br/>profiles, classes,<br/>conversations, messages")]
-    VS[("Chroma<br/>embedded chunks of<br/>uploaded materials")]
+flowchart LR
+    UI["<b>User interface</b><br/>React + TypeScript<br/>profile, request box,<br/>replies, prompt inspector"]
 
-    UI -- "/api (Vite proxy)" --> API
-    API --> ROUTE --> RAG --> PROMPT --> LLM --> OUT
-    ROUTE -- "schedule, study_advice" --> PROMPT
-    OUT -- "reply" --> UI
-    UI -. "follow-up request" .-> API
-    API <--> DB
+    subgraph API["FastAPI backend"]
+        direction LR
+        ROUTE["<b>1. LangChain router</b><br/>Gemini classifies:<br/>schedule | course_question<br/>| study_advice"]
+        RAG["<b>2. RAG retrieval</b><br/>embed query, MMR search<br/>of this student's chunks"]
+        PROMPT["<b>3. Prompt building</b><br/>system prompt + profile<br/>user prompt + excerpts"]
+        LLM["<b>4. Gemini reply</b><br/>history + this turn"]
+        OUT["<b>5. Checks and save</b><br/>citation check,<br/>schedule versions"]
+        UP["<b>Upload</b><br/>extract, split,<br/>embed with Gemini"]
+        ROUTE -- course_question --> RAG --> PROMPT
+        ROUTE -- "schedule, study_advice" --> PROMPT
+        PROMPT --> LLM --> OUT
+    end
+
+    GEM{{"Google Gemini API"}}
+    VS[("Chroma<br/>embedded chunks")]
+    DB[("SQLite<br/>profiles, classes, exams,<br/>conversations, messages,<br/>documents, logins")]
+
+    UI -- "message (/api)" --> ROUTE
+    UI -- "file upload" --> UP --> VS
     RAG <--> VS
+    DB -- "profile, history" --> PROMPT
+    OUT --> DB
+    OUT -- "reply, sources, trace" --> UI
+    LLM <-.-> GEM
 ```
 
-## Data Flow
+The browser only talks to the FastAPI backend. In development, Vite forwards every `/api/...`
+request to the backend on port 9999. The backend stores everything in two places:
 
-### 1. Profile Creation
+- a SQLite database for accounts, profiles and conversations;
+- a Chroma vector store for the embedded chunks of uploaded notes.
 
-Student create a profile with their major, year, weekly study hours, session length, and preferred time of day.
-They then input their class schedule, giving course code, course name, and meeting days and times.
+Every model call goes to the Google Gemini API: routing, replies and embeddings.
 
-### 2. Course Material Uploads
+### Data flow
 
-Users are able to upload their course documents, in the form of .txt, .md, or .pdf (up to 10 MB), which is then split into overlapping chunks. These chunks are sent to a Gemini embedding model and stored in a backend Chroma database, linked to a student's profile ID, the respective file name, as well as the page number and associated course code if applicable.
+**1. Profile.** A student signs up with a username and password. They enter their major, year,
+weekly study hours, session length and preferred time of day. On the Profile page they add:
 
-### 3. Messaging and Conversations
+- their class meeting times;
+- their upcoming exams;
+- their course materials.
 
-Users are able to send messages up to 2,000 characters to the backend Gemini 3.6 Flash model. These messages are stored in unique conversations, with the backend keeping track of up to 20 messages in each conversation, which is passed to the model as additional context. If a user generated a schedule in the conversation, the most recent schedule is always sent to the model, no matter how many messages back it was created.
+**2. Course material upload.** An uploaded file (.pdf, .txt or .md, up to 10 MB) goes
+through five steps:
 
-### 3.a. Message Routing
+1. Its text is extracted.
+2. It is split into overlapping chunks: 1,000 characters, with a 150-character overlap.
+3. Each chunk is embedded with a Gemini embedding model.
+4. Each chunk is stored in Chroma with this metadata:
+   - the student's profile id;
+   - the file name;
+   - the page number;
+   - the course code (if one was given).
+5. A record of the file is kept in SQLite.
 
-A LangChain chain asks Gemini to classify each message into one of three types: schedule, course_question, and study_advice. Each of these three message types use different system prompts and tool calling functionality depends on the type of message.
+**3. A message.** A message (up to 2,000 characters) is handled by `backend/chat.py` in
+eight steps:
 
-#### schedule
+1. **Sanitize.** The request is checked for length and cleaned of prompt delimiters.
+2. **Load history.** Up to the last 20 messages of the conversation are loaded. The latest
+   schedule is always kept, however far back it is.
+3. **Route.** A LangChain LCEL chain (`ChatPromptTemplate | GeminiChat | StrOutputParser`)
+   picks one of three routes. For a course question, it also rewrites a follow-up into a
+   standalone search query. For example, "why is that cheaper?" becomes "why is LoRA cheaper
+   than full fine-tuning". If the router call fails, keyword rules pick the route instead.
+4. **Retrieve.** This step runs for course questions only.
+   - The search query is embedded.
+   - Chroma returns the 16 closest chunks from **this student's** files.
+   - Maximal Marginal Relevance (MMR) keeps the 4 that are relevant without repeating each
+     other.
+5. **Build the system prompt.** The route's template in `prompts/` is filled with the
+   student's profile. It is rebuilt every turn, so profile edits apply right away.
+6. **Build the user prompt.** It contains:
+   - the request;
+   - the profile fields that matter for it;
+   - output format rules;
+   - a worked example, for the first schedule request;
+   - the retrieved excerpts, for a course question, labelled `[Source N - file, p. X]`.
+7. **Call Gemini.** The history and the new prompts are sent to Gemini. If a reply is cut
+   off at the token limit, it is retried once with a higher limit. It is never shown
+   half-finished.
+8. **Check and save.** The checks are:
+   - the citations are compared with the sources that were actually given;
+   - an answer with no citations, invalid citations or weak retrieval is flagged;
+   - schedules are detected and numbered.
 
-- User asks to make a new schedule or modify an existing one.
-- No tool calling, model response depends entirely on user prompt, profile information, and previous messages/schedules (if applicable)
+   Both messages are then saved, along with the route, prompts, token counts and sources.
 
-#### course_question
+**4. Refinement.** A follow-up goes through the same pipeline. The earlier messages are sent
+as context, so the model can change only what was asked. For a schedule refinement, the user
+prompt also asks the model to:
 
-- User asks a specifc question about a course topic
-- Once classified, the model will turn the user question into a search query, that is then embedded as a vector and used to find the most similar uploaded chunks
-- The closest 16 chunks are chosen. From this, the 4 most relevant, non-repetitive chunks are chosen using Maximal Marginal Relevance (MMR).
+- start with a "What changed" section;
+- keep everything else the same.
 
-### study_advice
+### Request types
 
-- User questions not asking to build a schedule or not specific to any course; general advice and tips
-- No RAG framework, typically built off general knowledge
-
-### 3.b. Prompt Building
-
-Based on the model determined question type, the server will pick a system prompt template from the prompts/ folder. It will fill the tepmlate with the student's profile data, being rebuilt with each message to ensure that any and all profile edits are accounted for immediately.
-Based on the message type, the user prompt will be injected with the most relevant profile data, formatting instruction, worked examples, and for a course_question, relevant excerpts from uploaded materials.
-
-### 4. Model Response Validation
-
-After the system and user prompts are build and sent to the Gemini 3.6 Flash model, the application checks the model's response for accuracy and hallucinations. For course questinons, the server will check the model's citations, ensuring that the sources the model cited are in fact real, and are relevant to the question. The full response and prompts, along with additional metadata is saved to a backndn SQLite database.
-
-### 5. Refinemnet Loop
-
-Follow-up messages ("Keep Friday free"), go through the same pipeline as all other messages. Previous messages are injected into prompts as additional context for the model. For schedule refinement requests, the model is explicitly prompted to start its response with a "What changed" section, giving explicit details as to what changed based on what the user asked for while keeping everything that was not asked to be changed.
+| Route | Example | System prompt | Retrieval |
+| --- | --- | --- | --- |
+| `schedule` | "Make me a study plan for this week." / "Move Tuesday's session to the evening." | `prompts/system_prompt.md` + class times + exams + worked example | none |
+| `course_question` | "Explain LoRA." | `prompts/tutor_system_prompt.md` | RAG over uploaded materials |
+| `study_advice` | "How do I stop procrastinating on long essays?" | `prompts/advice_system_prompt.md` | none |
 
 ## Project structure
 
 ```
 Study-Bot/
-├── backend/                 FastAPI API (Python)
-│   ├── main.py              app setup, profile and class endpoints
-│   ├── auth.py              sign-up, login tokens, ownership checks
-│   ├── conversations.py     conversation and message endpoints
-│   ├── documents.py         course-material upload / list / delete
-│   ├── chat.py              one chat turn: route, retrieve, prompt, call, save
-│   ├── routing.py           LangChain router chain + keyword fallback
-│   ├── knowledge_base.py    RAG: chunking, embeddings, Chroma, MMR retrieval
-│   ├── grounding.py         citation and retrieval checks on each answer
-│   ├── prompt_builder.py    system prompt from template + profile
-│   ├── user_prompt_builder.py  per-turn user prompt
-│   ├── llm.py               Gemini client, errors, retries
-│   ├── lc_gemini.py         LangChain wrappers for Gemini (chat + embeddings)
+├── backend/                     FastAPI API (Python)
+│   ├── main.py                  app setup; profile and class endpoints
+│   ├── auth.py                  sign-up, login tokens, ownership checks
+│   ├── conversations.py         conversation and message endpoints
+│   ├── documents.py             course-material upload / list / delete
+│   ├── exams.py                 exam endpoints
+│   ├── chat.py                  one chat turn: route, retrieve, prompt, call, save
+│   ├── routing.py               LangChain router chain + keyword fallback
+│   ├── knowledge_base.py        RAG: chunking, embeddings, Chroma, MMR retrieval
+│   ├── grounding.py             citation and retrieval checks on each answer
+│   ├── prompt_builder.py        system prompt from a template + the profile
+│   ├── user_prompt_builder.py   per-turn user prompt
+│   ├── llm.py                   Gemini client, errors, retries
+│   ├── lc_gemini.py             LangChain wrappers for Gemini (chat + embeddings)
 │   ├── models.py, schemas.py, database.py   SQLite tables, API schemas, sessions
-│   └── tests/               pytest suite
-├── frontend/                React + TypeScript (Vite), see frontend/README.md
-├── prompts/                 prompt templates (system prompts, user prompts, router, few-shot example)
-├── evaluation/              evaluation harness, test scenarios, sample course materials, reports
-│   ├── materials/           sample notes used for RAG tests and demos
-│   └── report/              the evaluation run used in the project report
-├── requirements.txt         Python dependencies
-├── pytest.ini               test configuration
-└── .env.example             template for your .env (secrets are never committed)
+│   └── tests/                   pytest suite
+├── frontend/                    React + TypeScript (Vite); see frontend/README.md
+├── prompts/                     prompt templates (system, user, router, worked examples)
+├── evaluation/                  evaluation harness, scenarios, sample materials, results
+│   ├── materials/               sample notes for RAG tests and demos
+│   └── results/                 evaluation runs (latest: 20261206-225757)
+├── .env.example                 template for your .env (copy it; never commit .env)
+├── requirements.txt             Python dependencies
+└── pytest.ini                   test configuration
 ```
-
-## What it does
-
-| Required component                | How Study Bot covers it                                                                                                                                                                                                                                                                                                                                                        | Where                                                                                             |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| 4.1 Profile and request interface | Sign-up and profile page (major, year, weekly hours, session length, preferred time of day, class timetable, course materials), saved in SQLite so it persists across sessions. A multi-line request box with a live character count and token estimate. Replies rendered as formatted Markdown with maths (KaTeX); schedules drawn as a weekly calendar plus a session table. | `frontend/`                                                                                       |
-| 4.2 Prompt engineering layer      | A system prompt per request type, built from the student's profile with `{{placeholder}}` templates; a per-turn user prompt that adds the relevant profile fields, a worked few-shot example (first schedule), format directives and the retrieved excerpts. Every reply has a "How this answer was made" panel showing the exact prompts.                                     | `prompts/`, `backend/prompt_builder.py`, `backend/user_prompt_builder.py`                         |
-| 4.3 Advanced technique            | **RAG** over the student's uploaded notes (pypdf, LangChain text splitter, Gemini embeddings, Chroma, MMR retrieval), with citations checked against the sources. **LangChain** LCEL router chain that classifies each message and rewrites follow-ups into standalone search queries.                                                                                         | `backend/knowledge_base.py`, `backend/routing.py`, `backend/lc_gemini.py`, `backend/grounding.py` |
-| 4.4 Iterative refinement          | Conversations are stored server-side; each turn sends the recent history (always keeping the latest schedule) so follow-ups like "keep Friday free" are understood. Schedules are numbered (v1, v2, ...) and each refinement starts with a "What changed" summary.                                                                                                             | `backend/chat.py`, `backend/conversations.py`                                                     |
-
-### What happens when a student sends a message
-
-`POST /conversations/{id}/messages`, handled by `backend/chat.py`:
-
-1. **Sanitize** the request (length limit, prompt-delimiter stripping).
-2. **Load history**: the conversation's recent messages, always including the latest schedule.
-3. **Route** it with the LangChain router: an LCEL chain
-   (`ChatPromptTemplate | GeminiChat | StrOutputParser`) that picks one of three routes and,
-   for course questions, rewrites follow-ups ("why is that cheaper?") into a standalone
-   search query. If the router call fails, keyword rules take over, so a chat never breaks.
-4. **Retrieve** (course questions only): the 4 most relevant but non-redundant chunks
-   (MMR, k=4 from 16 candidates) from **this student's** uploaded files.
-5. **Build the system prompt** for the route from `prompts/*.md` and the student's profile:
-   `system_prompt.md` (schedules, with class times), `tutor_system_prompt.md`
-   (course questions) or `advice_system_prompt.md` (study advice).
-6. **Build the user prompt**: the request, the profile fields that matter for it, the
-   worked example on the first schedule request, output format rules, and the excerpts
-   labelled `[Source N - file, p. X]`.
-7. **Call Gemini** with history plus this turn. A reply cut off at the token limit is
-   retried once with more room, and never shown half-finished.
-8. **Check and save**: citations are checked against the sources actually given
-   (`grounding.py`), schedules are detected and numbered, and both messages are stored with
-   their route, prompts, token counts and sources.
-
-The front end shows the reply, the sources it cited, a warning when the materials did not
-cover the question well, and the full trace (route, search query, both prompts, tokens).
-
-### Request types
-
-| Route             | Example                                                                          | System prompt                                               | Retrieval                   |
-| ----------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------- |
-| `schedule`        | "Make me a study plan for this week." / "Move Tuesday's session to the evening." | `prompts/system_prompt.md` + class times + few-shot example | none                        |
-| `course_question` | "Explain LoRA."                                                                  | `prompts/tutor_system_prompt.md`                            | RAG over uploaded materials |
-| `study_advice`    | "How do I stop procrastinating on long essays?"                                  | `prompts/advice_system_prompt.md`                           | none                        |
 
 ## Setup
 
 ### Requirements
 
-- **Python 3.10 to 3.13** (3.12 recommended). Not 3.14 yet: Chroma depends on
-  `onnxruntime`, which has no 3.14 build.
-- **Node.js 20.19+ or 22.12+** (for Vite).
-- A **Google Gemini API key**, free from [Google AI Studio](https://aistudio.google.com/apikey).
+- **Python 3.10 to 3.13** (3.12 recommended). Python 3.14 does not work yet: Chroma depends
+  on `onnxruntime`, which has no 3.14 build.
+- **Node.js 20.19+ or 22.12+**, for Vite.
+- A **Google Gemini API key**. You can get one free from
+  [Google AI Studio](https://aistudio.google.com/apikey).
 
 ### 1. Get the code
 
 ```bash
 git clone https://github.com/aidenscollon/Study-Bot.git
+```
+
+```bash
 cd Study-Bot
 ```
 
 ### 2. Configure environment variables
 
-Copy the template and fill in the two required values:
+All settings, including the API key, are read from a `.env` file in the repository root,
+next to `.env.example`. Copy the template:
 
 ```bash
 cp .env.example .env
 ```
 
-`.env` is listed in `.gitignore`, so your key stays on your machine. The backend reads it
-on start-up.
+On Windows (Command Prompt), use `copy .env.example .env` instead.
 
-| Variable                                                          | Required | What it is                                                                                                                                         |
-| ----------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`                                                  | yes      | Your Gemini API key.                                                                                                                               |
-| `GEMINI_MODEL`                                                    | yes      | The Gemini model id, e.g. a current Gemini Flash model ([list](https://ai.google.dev/gemini-api/docs/models)).                                     |
-| `ROUTER_MODEL`                                                    | no       | Model for the LangChain router; defaults to `GEMINI_MODEL`. A smaller, faster model works well.                                                    |
-| `EMBEDDING_MODEL`                                                 | no       | Embedding model for course materials (default `gemini-embedding-001`). Changing it later means re-uploading files.                                 |
-| `RAG_LOW_RELEVANCE`                                               | no       | Relevance (0 to 1) below which an answer is flagged as weakly supported (default `0.64`, calibrated with `evaluation/retrieval_eval.py`).          |
-| `LLM_TEMPERATURE`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT_SECONDS` | no       | Generation settings (defaults `0.4`, `8192`, `60`).                                                                                                |
-| `AUTH_TOKEN_TTL_HOURS`                                            | no       | How long a login lasts (default 168 hours, 7 days).                                                                                                |
-| `BCRYPT_ROUNDS`                                                   | no       | Password hashing cost (default 12).                                                                                                                |
-| `APP_DB_PATH`, `CHROMA_DIR`                                       | no       | Where the SQLite database and the Chroma store live (default `backend/data/`, which is git-ignored). Leave unset unless you need another location. |
-| `JUDGE_MODEL`                                                     | no       | Model for the evaluation's LLM judge (evaluation only).                                                                                            |
+Open `.env` and fill in the two required values:
+
+```
+GEMINI_API_KEY=your-key-here
+GEMINI_MODEL=gemini-3.6-flash
+```
+
+The backend loads `.env` when it starts, so restart the backend after you change it.
+Everything else is optional; the defaults are shown in `.env.example`.
+
+| Variable | Required | What it does |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | **yes** | Your Gemini API key. |
+| `GEMINI_MODEL` | **yes** | The Gemini model for replies. The evaluation used `gemini-3.6-flash`. See the [model list](https://ai.google.dev/gemini-api/docs/models). |
+| `ROUTER_MODEL` | no | Model for the LangChain router. Defaults to `GEMINI_MODEL`; a smaller, faster model works well. |
+| `EMBEDDING_MODEL` | no | Embedding model for course materials (default `gemini-embedding-001`). If you change it later, upload your files again. |
+| `RAG_LOW_RELEVANCE` | no | Relevance score (0 to 1) below which an answer is flagged as weakly supported. Default `0.64`, calibrated with `evaluation/retrieval_eval.py`. |
+| `LLM_TEMPERATURE` | no | Sampling temperature for replies (default `0.4`). |
+| `LLM_MAX_OUTPUT_TOKENS` | no | Output token limit for a reply (default `8192`). |
+| `LLM_TIMEOUT_SECONDS` | no | Timeout for a Gemini call (default `60`). |
+| `AUTH_TOKEN_TTL_HOURS` | no | How long a login lasts (default `168` hours, 7 days). |
+| `BCRYPT_ROUNDS` | no | Password hashing cost (default `12`). |
+| `APP_DB_PATH` | no | Location of the SQLite database (default `backend/data/app.db`). |
+| `CHROMA_DIR` | no | Location of the Chroma vector store (default `backend/data/chroma`). |
+| `FRONTEND_ORIGIN` | no | Origin allowed by CORS (default `http://localhost:5173`). This is only needed if you serve the front end without the Vite proxy. |
+| `JUDGE_MODEL` | no | Model for the evaluation's LLM judge (evaluation only; defaults to `GEMINI_MODEL`). |
+
+The front end has one optional variable of its own. `BACKEND_URL` tells Vite where the
+backend runs (default `http://localhost:9999`). Set it in the terminal that runs
+`npm run dev`, not in `.env`.
+
+#### Keep your API key out of git
+
+- Put API keys and other secrets **only** in `.env`. Never put them in source code, in
+  `.env.example`, or in a commit.
+- `.env` is listed in `.gitignore`. To confirm git ignores it, run
+  `git check-ignore .env`. This should print `.env`.
+- `.env.example` is the only env file in the repository, and it holds no real values.
+- If a key is ever committed or shared, delete it in Google AI Studio and create a new one.
+  Removing it from git afterwards is not enough.
 
 ### 3. Install the backend
 
-From the repository root, create a virtual environment and install the dependencies:
+From the repository root, create and activate a virtual environment:
 
 ```bash
 python3.12 -m venv .venv
@@ -211,8 +258,10 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 ```
 
-On Windows, activate with `.venv\Scripts\activate` instead. With conda:
-`conda create -n studybot python=3.12` then `conda activate studybot`.
+On Windows, activate it with `.venv\Scripts\activate` instead. If you use conda, run
+`conda create -n studybot python=3.12` and then `conda activate studybot`.
+
+Install the Python dependencies:
 
 ```bash
 python -m pip install -r requirements.txt
@@ -222,49 +271,75 @@ python -m pip install -r requirements.txt
 
 ```bash
 cd frontend
+```
+
+```bash
 npm install
+```
+
+```bash
 cd ..
 ```
 
-### 5. Run it
+### 5. Run it locally
 
-Start the backend (first terminal, with the Python environment active):
+You need two terminals: one for the backend and one for the front end.
+
+**Terminal 1, the backend.** Make sure the Python environment is active, then run:
 
 ```bash
 cd backend
+```
+
+```bash
 python -m uvicorn main:api --reload --port 9999
 ```
 
-The SQLite database is created in `backend/data/` on first start, and the vector store
-next to it on the first upload.
-Interactive API docs are at http://localhost:9999/docs.
+On first start, the SQLite database is created in `backend/data/`. The vector store is
+created next to it on the first upload. Interactive API docs are at
+http://localhost:9999/docs.
 
-Start the front end (second terminal):
+**Terminal 2, the front end:**
 
 ```bash
 cd frontend
+```
+
+```bash
 npm run dev
 ```
 
-Open **http://localhost:5173**. The front end sends its requests to `/api/...`, and Vite
-forwards them to the backend on port 9999, so no CORS setup is needed.
+Open **http://localhost:5173** in your browser. The front end sends its requests to
+`/api/...`, and Vite forwards them to the backend on port 9999, so no CORS setup is needed.
 
 ### 6. Try it
 
-1. **Create an account**: username, password, major, year, weekly study hours, session
-   length and preferred time of day.
-2. On the **Profile** page, add your class times, and upload some notes under **Course
-   materials** (PDF, .txt or .md). Sample notes are in `evaluation/materials/`.
-3. On the **Study** page, start a conversation and ask, for example:
-   - "Make me a study plan for this week.", then refine it: "Keep Friday completely free."
-   - "Explain LoRA." (with `lora_notes.md` uploaded), then "Why is that cheaper than full fine-tuning?"
+1. **Create an account.** Enter a username and password, your major and year, weekly study
+   hours, session length and preferred time of day.
+2. **Fill in the Profile page.**
+   - Add your class times and any upcoming exams.
+   - Under **Course materials**, upload some notes (PDF, .txt or .md). Sample notes are in
+     `evaluation/materials/`.
+3. **Ask questions on the Study page.** Start a conversation and try, for example:
+   - "Make me a study plan for this week." Then refine it: "Keep Friday completely free."
+   - "Explain LoRA." (with `lora_notes.md` uploaded). Then: "Why is that cheaper than full
+     fine-tuning?"
    - "How do I stop procrastinating on long essays?"
-4. Open **How this answer was made** under any reply to see the route, the retrieval
-   query, the system and user prompts, and the token counts.
+4. **See how an answer was made.** Open **How this answer was made** under any reply. It
+   shows the route, the search query, both prompts and the token counts.
+
+### Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| Replies fail with an error saying `GEMINI_API_KEY` or `GEMINI_MODEL` is not set | Put `.env` in the repository root, fill in both values, then restart the backend. |
+| `pip install` fails on `onnxruntime` or `chromadb` | You are probably on Python 3.14. Create the environment with Python 3.12 or 3.13. |
+| The front end loads but every request fails | The backend is not running on port 9999. Start it, or set `BACKEND_URL` to wherever it runs. |
+| Gemini returns 429 errors | The free tier's rate limit was reached. The backend retries automatically; wait a minute if it keeps happening. |
 
 ## Tests and evaluation
 
-Backend and evaluation tests (from the repository root, no API key needed):
+Backend and evaluation tests. Run them from the repository root; they need no API key:
 
 ```bash
 python -m pytest
@@ -276,36 +351,49 @@ Front-end tests, type check and lint:
 cd frontend && npm test && npm run typecheck && npm run lint
 ```
 
-The evaluation harness plays scripted conversations for three student profiles through
-the real API and writes a report with the prompts, replies, routing accuracy, automatic
-checks and an LLM-judged citation faithfulness score. It uses its own throwaway database,
-so your data is not touched.
+**End-to-end evaluation.** The harness plays scripted conversations for three student
+profiles through the real API. It writes a report with:
+
+- the prompts and replies;
+- routing accuracy;
+- automatic checks;
+- an LLM-judged citation faithfulness score.
+
+It uses its own throwaway database, so your data is not touched.
 
 ```bash
 python evaluation/run_eval.py
 ```
 
-Retrieval accuracy (hit@1, hit@k, MRR) for similarity search versus MMR, and a suggested
-`RAG_LOW_RELEVANCE` threshold:
+**Retrieval accuracy.** This script compares similarity search with MMR, using hit@1, hit@k
+and MRR. It also suggests a `RAG_LOW_RELEVANCE` threshold.
 
 ```bash
 python evaluation/retrieval_eval.py
 ```
 
-Both scripts accept `--offline` to test the harness without API calls. New runs are written
-to `evaluation/results/` (git-ignored); the run used in the report is in `evaluation/report/`.
+Both scripts accept `--offline`, which tests the harness without any API calls. Each run is
+saved under `evaluation/results/`. The latest run is `evaluation/results/20261206-225757/`
+(`summary.md`). Its results:
+
+- 13/13 messages routed correctly;
+- 120 of 122 checks passed;
+- 90% average judge faithfulness.
 
 ## Privacy and safeguards
 
-- Passwords are hashed with bcrypt; logins use random tokens stored only as SHA-256 hashes,
-  and every endpoint checks that the data belongs to the logged-in student.
-- Each student's materials are searched with a filter on their own profile id, so one
-  student never retrieves another's files.
-- Profile details, requests and uploaded text are sent to Google's Gemini API to generate
-  replies and embeddings. The upload form says so; don't upload anything private.
-- Answers to course questions cite their sources; uncited, invalid or weakly supported
-  answers are flagged to the student, and the tutor prompt tells the model to say when the
-  materials don't cover a question rather than guess.
+- **Accounts.** Passwords are hashed with bcrypt. Logins use random tokens, stored only as
+  SHA-256 hashes. Every endpoint checks that the data belongs to the logged-in student.
+- **Separate materials.** Each student's materials are searched with a filter on their own
+  profile id, so one student never retrieves another student's files.
+- **Data sent to Google.** Profile details, requests and uploaded text are sent to Google's
+  Gemini API to generate replies and embeddings. The request box and the upload form both
+  say so. Don't upload anything private.
+- **Account deletion.** A student can delete their account from the Profile page. This
+  removes their profile, conversations, files and stored chunks.
+- **Grounded answers.** Course answers cite their sources. Answers that are uncited, cite
+  invalid sources or rest on weak retrieval are flagged to the student. The tutor prompt
+  tells the model to say when the materials don't cover a question, rather than guess.
 
 ## References
 
